@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#09080A">
+  <meta name="description" content="哪吒密库 (NezhaVault) 官方文档与全量测试报告：纯 AArch64 汇编核心、NZS2 全文件 AES-256-GCM 加密存储、key.version 多版本密钥、14 语言极简接入。">
+  <title>哪吒密库 · NezhaVault 官方文档与测试报告</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309080A'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23D4A359' stroke-width='2.4'/%3E%3Ccircle cx='32' cy='32' r='15' fill='none' stroke='%23C8232C' stroke-width='1.4' stroke-dasharray='4 3'/%3E%3Cpath d='M32 14 L38 26 L50 32 L38 38 L32 50 L26 38 L14 32 L26 26 Z' fill='%23C8232C' stroke='%23D4A359' stroke-width='1.2'/%3E%3Ccircle cx='32' cy='32' r='4.2' fill='%23F2ECE1'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@600;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="ink-grain">
+  <!-- 顶部导航栏 -->
+  <header class="navbar" id="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="哪吒密库首页">
+        <span class="seal-stamp seal-brand">密</span>
+        <span class="brand-text">
+          <span class="brand-name">哪吒密库</span>
+          <span class="brand-sub">NEZHAVAULT</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a class="nav-link active" href="#quickstart">快速开始</a>
+        <a class="nav-link" href="#versioning">版本与命令</a>
+        <a class="nav-link" href="#polyglot">14 语言接入</a>
+        <a class="nav-link" href="#security">NZS2 加密</a>
+        <a class="nav-link" href="#verification">测试报告</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="btn btn-sm btn-bronze" id="theme-toggle" type="button" title="切换 魔丸·玄墨 / 灵珠·宣纸 主题">
+          <span id="theme-label">魔丸 · 玄墨</span>
+        </button>
+        <a class="btn btn-sm" href="https://github.com/ctkqiang/NezhaVault" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+    <div class="scroll-progress" id="scroll-progress"></div>
+  </header>
+
+  <!-- Hero 区域 -->
+  <section class="hero" id="top">
+    <svg class="hero-art" viewBox="0 0 600 600" fill="none" aria-hidden="true">
+      <g class="ring-spin">
+        <circle cx="300" cy="300" r="240" stroke="var(--bronze)" stroke-width="1.2" stroke-opacity="0.36"/>
+        <circle cx="300" cy="300" r="205" stroke="var(--cinnabar)" stroke-width="1.1" stroke-dasharray="6 8" stroke-opacity="0.45"/>
+        <circle cx="300" cy="300" r="158" stroke="var(--bronze)" stroke-width="0.9" stroke-opacity="0.28"/>
+      </g>
+      <g class="ring-spin-rev">
+        <polygon points="300,110 342,258 490,300 342,342 300,490 258,342 110,300 258,258"
+                 stroke="var(--cinnabar)" stroke-width="1.2" stroke-opacity="0.35" fill="var(--cinnabar)" fill-opacity="0.04"/>
+      </g>
+      <path d="M 40 430 C 160 220, 410 380, 560 155" stroke="var(--cinnabar)" stroke-width="1.6" stroke-opacity="0.55"/>
+      <path d="M 80 495 C 230 330, 390 420, 540 245" stroke="var(--bronze)" stroke-width="1" stroke-opacity="0.4"/>
+      <circle cx="300" cy="300" r="8" fill="var(--bronze)" fill-opacity="0.8"/>
+    </svg>
+    <div class="hero-vignette"></div>
+
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <div class="hero-badges">
+          <span class="seal-stamp seal-tag">玄墨朱砂</span>
+          <span class="badge badge-bronze">AArch64 Assembly</span>
+          <span class="badge badge-cinnabar">NZS2 Full-File AEAD</span>
+          <span class="badge badge-pearl">Zero SDK</span>
+        </div>
+
+        <p class="calligraphy">玄墨锁钥 · 莲火护密</p>
+
+        <h1 class="hero-title">
+          哪吒密库
+          <span>NezhaVault · Production Secret Core</span>
+        </h1>
+
+        <p class="hero-tagline">SM3 · AES-256-GCM · PBKDF2-SM3 · F_FULLFSYNC · UNIX SOCKET</p>
+
+        <p class="hero-lead">
+          自托管、零 GUI、零外部依赖的本地密钥仓库核心。纯 AArch64 汇编实现全套密码原语，默认以 <code>NZS2</code> 全文件 AES-256-GCM 密封与 4KB 分桶填充落盘（磁盘零明文元数据），配合 <code>key.version</code> 多版本语义与 14 语言 3 行极简接入。
+        </p>
+
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="#quickstart">3 步快速上手</a>
+          <a class="btn btn-bronze" href="#verification">查看全量测试报告</a>
+          <a class="btn" href="#polyglot">14 语言接入示例</a>
+        </div>
+
+        <div class="metrics-strip">
+          <div>
+            <div class="metric-val">17<em> / 17</em></div>
+            <div class="metric-lbl">原始套接字集成测试通过</div>
+          </div>
+          <div>
+            <div class="metric-val">14<em> 语言</em></div>
+            <div class="metric-lbl">10/10 已装运行时实测 PASS</div>
+          </div>
+          <div>
+            <div class="metric-val">0<em> B</em></div>
+            <div class="metric-lbl">磁盘明文元数据泄漏</div>
+          </div>
+          <div>
+            <div class="metric-val">328<em> KB</em></div>
+            <div class="metric-lbl">纯 AArch64 汇编核心体积</div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="hero-marginalia" aria-hidden="true">
+        <span class="marginalia-line"></span>
+        <span class="vertical-rl">零赖汇编密库 · 全卷加密落盘</span>
+        <span class="seal-stamp seal-tag">验</span>
+        <span class="marginalia-line"></span>
+      </aside>
+    </div>
+  </section>
+
+  <div class="ink-rule"></div>
+
+  <!-- 01 / QUICKSTART -->
+  <section class="section" id="quickstart">
+    <div class="container">
+      <div class="section-header" data-reveal>
+        <div class="eyebrow">01 / QUICKSTART · 快速开始</div>
+        <h2 class="section-title">三步启动密库，一屏总览脱敏表格</h2>
+        <p class="section-desc">
+          所有数据默认保存在 <code>~/.nezha/</code>（可通过 <code>NEZHA_HOME</code> 自定义）。服务停止、重启或异常被杀后，所有密钥均已通过 <code>F_FULLFSYNC</code> 持久化在全文件加密的 <code>store.nezha</code> 中，绝不丢失。
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" data-reveal>
+          <h3 class="card-title">构建、初始化与读写 <span class="badge badge-bronze">3 STEPS</span></h3>
+          <p>首次运行自动构建汇编核心与 <code>nezha-admin</code>，并将一次性管理员凭据以 <code>0600</code> 权限保存在 <code>~/.nezha/admin.env</code>。</p>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span>shell · 快速上手</span>
+              <button class="copy-btn" type="button" data-copy-target="code-qs">复制</button>
+            </div>
+            <pre id="code-qs"># 1. 构建并安装到 ~/.local/bin（可选）
+./nezha build
+make install
+
+# 2. 初始化密库并后台解锁启动
+./nezha init
+./nezha start
+
+# 3. 写入多版本密钥、查看脱敏表格、读取指定版本
+./nezha put api_key "sk-nezha-old-1111"
+./nezha put api_key "sk-nezha-new-9999"
+./nezha all
+./nezha get api_key --raw          # -> sk-nezha-new-9999
+./nezha get api_key.1 --raw        # -> sk-nezha-old-1111</pre>
+          </div>
+        </div>
+
+        <div class="card card-crown" data-reveal>
+          <h3 class="card-title"><code>./nezha all</code> 实时脱敏 TUI 视图 <span class="badge badge-ok">ZERO PLAINTEXT</span></h3>
+          <p>默认按密钥分组同屏展示<strong>最新版本（★）与所有旧版本（树形缩进）</strong>，仅调用只读元数据接口，全程不解密、不传输明文。</p>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span>terminal · make demo 实测输出</span>
+              <span class="badge badge-pearl">--active 仅看当前</span>
+            </div>
+            <div class="tui-term"><span class="t-red">◆ 哪吒密库 · 密钥总览</span> <span class="t-dim">(2 个密钥 · 3 个版本 · 新旧全览 · 值已脱敏)</span>
+<span class="t-dim">╭──────────────────┬─────┬──────────────┬──────────────────┬─────────────────────┬───────────────╮</span>
+<span class="t-dim">│</span> <span class="t-yel">KEY             </span> <span class="t-dim">│</span> <span class="t-yel">VER</span> <span class="t-dim">│</span> <span class="t-yel">STATE       </span> <span class="t-dim">│</span> <span class="t-yel">VALUE (REDACTED)</span> <span class="t-dim">│</span> <span class="t-yel">UPDATED            </span> <span class="t-dim">│</span> <span class="t-yel">SM3          </span> <span class="t-dim">│</span>
+<span class="t-dim">├──────────────────┼─────┼──────────────┼──────────────────┼─────────────────────┼───────────────┤</span>
+<span class="t-dim">│</span> <span class="t-cyn">api_key.2</span> <span class="t-grn">★</span>      <span class="t-dim">│</span> v2  <span class="t-dim">│</span> <span class="t-grn">● active    </span> <span class="t-dim">│</span> <span class="t-mag">••••••••9999    </span> <span class="t-dim">│</span> 2026-12-17 21:22:18 <span class="t-dim">│</span> <span class="t-dim">61acb91b2254…</span> <span class="t-dim">│</span>
+<span class="t-dim">│</span> <span class="t-dim">└─ </span><span class="t-cyn2">api_key.1</span>     <span class="t-dim">│</span> <span class="t-dim">v1 </span> <span class="t-dim">│</span> <span class="t-yel">◐ deprecated</span> <span class="t-dim">│</span> <span class="t-yel">••••••••1111    </span> <span class="t-dim">│</span> <span class="t-dim">2026-12-17 21:22:18</span> <span class="t-dim">│</span> <span class="t-dim">57a0b0765e57…</span> <span class="t-dim">│</span>
+<span class="t-dim">├──────────────────┼─────┼──────────────┼──────────────────┼─────────────────────┼───────────────┤</span>
+<span class="t-dim">│</span> <span class="t-cyn">prod_db_pass.1</span> <span class="t-grn">★</span> <span class="t-dim">│</span> v1  <span class="t-dim">│</span> <span class="t-grn">● active    </span> <span class="t-dim">│</span> <span class="t-mag">••••••••4242    </span> <span class="t-dim">│</span> 2026-12-17 21:22:18 <span class="t-dim">│</span> <span class="t-dim">f27b2f2c21c8…</span> <span class="t-dim">│</span>
+<span class="t-dim">╰──────────────────┴─────┴──────────────┴──────────────────┴─────────────────────┴───────────────╯</span>
+<span class="t-dim">  读取最新: ./nezha get &lt;key&gt; --raw  ·  读取旧版: ./nezha get &lt;key&gt;.&lt;ver&gt; --raw</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 / VERSIONING & CLI -->
+  <section class="section section-tinted" id="versioning">
+    <div class="container">
+      <div class="section-header" data-reveal>
+        <div class="eyebrow">02 / KEY.VERSION &amp; CLI · 多版本共存与命令速查</div>
+        <h2 class="section-title">同名密钥多版本共存：<code>testing.1</code> / <code>testing.2</code> / <code>testing.3</code></h2>
+        <p class="section-desc">
+          合法密钥名仅允许 <code>[a-z0-9_-]</code>（禁止点号），因此 <code>&lt;key&gt;.&lt;version&gt;</code> 绝对无歧义。新项目读取最新活跃值，老项目按最小权限 <code>read,deprecated_ok</code> 精确读取历史旧值，迁移完成后一键密码学擦除。
+        </p>
+      </div>
+
+      <div class="grid-2" style="margin-bottom: 24px;">
+        <div class="card" data-reveal>
+          <h3 class="card-title">双项目新旧值隔离实践 <span class="badge badge-cinnabar">LEAST PRIVILEGE</span></h3>
+          <div class="code-wrap">
+            <div class="code-head">
+              <span>shell · 管理员签发与调用</span>
+              <button class="copy-btn" type="button" data-copy-target="code-dual">复制</button>
+            </div>
+            <pre id="code-dual"># 新项目 B：仅授予 read 权限（只能读活跃新版，读旧版将被拒绝）
+./nezha cap-issue project_b read testing
+
+# 老项目 A：授予 read,deprecated_ok（允许显式读取 testing.1）
+./nezha cap-issue project_a read,deprecated_ok testing
+
+# 项目侧调用（环境变量注入凭据，无明文落盘）
+NEZHA_DEV_ID=project_b NEZHA_CAP_ID=&lt;B_id&gt; NEZHA_CAP_KEY=&lt;B_key&gt; \
+  nezha-admin get testing --raw
+
+NEZHA_DEV_ID=project_a NEZHA_CAP_ID=&lt;A_id&gt; NEZHA_CAP_KEY=&lt;A_key&gt; \
+  nezha-admin get testing.1 --raw</pre>
+          </div>
+        </div>
+
+        <div class="card" data-reveal>
+          <h3 class="card-title">完整 <code>./nezha</code> 命令速查表</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>命令</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>./nezha init / start / stop / status</code></td><td>初始化、后台解锁启停与审计链头状态</td></tr>
+                <tr><td><code>./nezha all [prefix] [--active]</code></td><td>彩色脱敏表格（默认新旧版本同屏展示）</td></tr>
+                <tr><td><code>./nezha put &lt;key&gt; &lt;val&gt; [--cas N]</code></td><td>写入新版本（支持乐观锁版本比对）</td></tr>
+                <tr><td><code>./nezha get &lt;key&gt;[.&lt;ver&gt;] [--raw]</code></td><td>读取活跃版本或 <code>testing.1</code> 指定版本</td></tr>
+                <tr><td><code>./nezha deprecate / activate &lt;key&gt;.&lt;ver&gt;</code></td><td>弃用或重新激活历史版本</td></tr>
+                <tr><td><code>./nezha revoke / destroy &lt;key&gt;[.&lt;ver&gt;]</code></td><td>吊销并密码学擦除密文，或彻底销毁</td></tr>
+                <tr><td><code>./nezha cap-issue / rotate / revoke</code></td><td>开发者能力签发、轮换与即时吊销</td></tr>
+                <tr><td><code>./nezha audit</code></td><td>校验整条 SM3 哈希链并显示最近审计日志</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 / 14 LANGUAGES -->
+  <section class="section" id="polyglot">
+    <div class="container">
+      <div class="section-header" data-reveal>
+        <div class="eyebrow">03 / POLYGLOT · 14 语言 3 行极简接入</div>
+        <h2 class="section-title">54 位开发者，14 种语言，统一 3 行接入</h2>
+        <p class="section-desc">
+          团队无需引入任何语言 SDK 或第三方包：各语言只需通过标准子进程 API 调用 <code>nezha-admin get &lt;key&gt;[.&lt;ver&gt;] --raw</code>（安全 argv 参数传递，零 shell 注入）。超高并发零子进程场景可在 <code>demo/raw/</code> 获取全部 13 种语言的原生 <code>NZV1</code> 二进制协议实现。
+        </p>
+      </div>
+
+      <div class="card" data-reveal>
+        <div class="tab-bar" role="tablist" aria-label="选择编程语言">
+          <button class="tab-btn active" type="button" data-lang="js">JavaScript</button>
+          <button class="tab-btn" type="button" data-lang="python">Python</button>
+          <button class="tab-btn" type="button" data-lang="dart">Dart / Flutter</button>
+          <button class="tab-btn" type="button" data-lang="ruby">Ruby</button>
+          <button class="tab-btn" type="button" data-lang="go">Go</button>
+          <button class="tab-btn" type="button" data-lang="rust">Rust</button>
+          <button class="tab-btn" type="button" data-lang="java">Java</button>
+          <button class="tab-btn" type="button" data-lang="c">C</button>
+          <button class="tab-btn" type="button" data-lang="cpp">C++</button>
+          <button class="tab-btn" type="button" data-lang="bash">Bash</button>
+          <button class="tab-btn" type="button" data-lang="erlang">Erlang</button>
+          <button class="tab-btn" type="button" data-lang="scala">Scala</button>
+          <button class="tab-btn" type="button" data-lang="dotnet">.NET (C#)</button>
+          <button class="tab-btn" type="button" data-lang="pascal">Pascal</button>
+        </div>
+
+        <div class="code-wrap">
+          <div class="code-head">
+            <span id="lang-title">JavaScript (Node.js) · demo/js/get_secret.mjs</span>
+            <button class="copy-btn" type="button" id="lang-copy">复制</button>
+          </div>
+          <pre id="lang-code"></pre>
+        </div>
+
+        <div style="margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--muted-foreground);">
+          <span>运行：<code id="lang-run">node demo/js/get_secret.mjs testing.1</code></span>
+          <span>一键实测全部语言：<code>sh demo/run_all.sh</code> · 原始协议版：<code>sh demo/run_all.sh --raw</code></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 / NZS2 CRYPTO & HARDENING -->
+  <section class="section section-tinted" id="security">
+    <div class="container">
+      <div class="section-header" data-reveal>
+        <div class="eyebrow">04 / NZS2 STORAGE &amp; HARDENING · 生产级全文件加密架构</div>
+        <h2 class="section-title"><code>NZS2</code> 密封容器：不输入口令，磁盘连密钥名都不可见</h2>
+        <p class="section-desc">
+          不依赖 SQLite 或 JSON，全部由 AArch64 汇编原生构造。整份 <code>store.nezha</code> 在私有匿名内存中完成内层 <code>meta.mac</code> 签名、4096 字节补零分桶与外层 AES-256-GCM 认证加密后再落盘，每次保存自动轮换随机 <code>outer_nonce</code>。
+        </p>
+      </div>
+
+      <div class="card card-crown" data-reveal style="margin-bottom: 20px;">
+        <h3 class="card-title"><code>NZS2</code> 规范大端二进制布局（跨平台可移植） <span class="badge badge-bronze">192 + 4096×k + 16 B</span></h3>
+        <div class="nzs2-bar">
+          <div class="nzs2-seg nzs2-hdr">
+            <strong>Header · 192 B (AAD)</strong>
+            <span>NZS2 · ver=2 · iter · salt(32) · verifier(32) · master_fp(32) · pepper(60) · outer_nonce(12) · rsv(8)</span>
+          </div>
+          <div class="nzs2-seg nzs2-ct">
+            <strong>AES-256-GCM Ciphertext · 4096 × k B</strong>
+            <span>密钥 K_store = HMAC-SM3(K_master, "nezha-store-v2") · 内含 be32(len) || inner_payload || 0x00 分桶填充</span>
+          </div>
+          <div class="nzs2-seg nzs2-tag">
+            <strong>GCM Tag · 16 B</strong>
+            <span>覆盖头部 AAD 与全部密文</span>
+          </div>
+        </div>
+        <p>磁盘原始字节完全不包含 <code>format=</code>、<code>vault=</code>、<code>secret.</code>、<code>cap.</code>、密钥名、开发者 ID、<code>last4</code>、时间戳或真实条数。任何单字节篡改（头部、密文、标签或尾部追加）启动即以退出码 <code>4</code> 拒绝。</p>
+      </div>
+
+      <div class="grid-3">
+        <div class="card" data-reveal>
+          <h3 class="card-title">真抗掉电同步</h3>
+          <p>暂存文件与每条审计记录落盘均优先调用 macOS <code>fcntl(F_FULLFSYNC)</code>（带 <code>EINTR</code> 重试与 <code>fsync</code> 回退），原子 <code>rename(2)</code> 后同步对父目录执行 <code>fsync</code>，断电或 <code>kill -9</code> 均保证状态一致。</p>
+        </div>
+        <div class="card" data-reveal>
+          <h3 class="card-title">密钥页锁定与零化</h3>
+          <p>口令、<code>K_pw</code>、<code>pepper</code> 与 <code>K_master</code> 派生后立即 <code>secure_zero</code> 擦除；常驻子密钥（<code>K_wrap</code>、<code>K_audit</code>、<code>K_meta</code>、<code>K_store</code>）调用 <code>mlock()</code> 防止换出到 swap，进程启动忽略 <code>SIGPIPE</code>。</p>
+        </div>
+        <div class="card" data-reveal>
+          <h3 class="card-title">向下兼容自动升级</h3>
+          <p>启动时自动探测前 4 字节魔数：旧版 <code>nezha-store/1</code> 文本存储可无损解锁，并在下一次写入操作时透明升级为全文件加密 <code>NZS2</code>，支持 <code>make cross</code> 交叉编译 macOS / Linux (arm64 / amd64) CLI。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 / FULL TEST & VERIFICATION REPORT -->
+  <section class="section" id="verification">
+    <div class="container">
+      <div class="section-header" data-reveal>
+        <div class="eyebrow">05 / VERIFICATION REPORT · 全量测试与验证记录</div>
+        <h2 class="section-title">全部已执行测试矩阵（Apple Silicon macOS arm64 实测）</h2>
+        <p class="section-desc">
+          以下记录为本仓库当前提交上实际执行的全部自动化验证结果，涵盖密码学自检、17 项原始 Unix 套接字集成测试、14 语言双模式实测（<code>demo/</code> 与 <code>demo/raw/</code>）、静态检查及跨平台构建。
+        </p>
+      </div>
+
+      <!-- 汇总卡片 -->
+      <div class="grid-3" style="margin-bottom: 28px;">
+        <div class="card" data-reveal>
+          <h3 class="card-title">核心自检 &amp; 集成测试 <span class="badge badge-ok">17 / 17 PASS</span></h3>
+          <p><code>make selftest</code> 返回 <code>selftest=ok</code>；<code>python3 tests/test_vault.py</code> 全部 17 项原始套接字、密码学、状态机、篡改与兼容测试零失败通过。</p>
+        </div>
+        <div class="card" data-reveal>
+          <h3 class="card-title">多语言接入实测 <span class="badge badge-ok">10/10 + 9/9 PASS</span></h3>
+          <p><code>sh demo/run_all.sh</code> 与 <code>--raw</code> 使用受限开发者能力 <code>dev_demo</code> 实测，本机已安装的 10 种运行时全部通过最新版 <code>testing</code> 与旧版 <code>testing.1</code> 双重读取校验。</p>
+        </div>
+        <div class="card" data-reveal>
+          <h3 class="card-title">静态检查 &amp; 交叉编译 <span class="badge badge-ok">ALL PASS</span></h3>
+          <p><code>make lint</code>（文档 7 文件、<code>sh -n</code>、<code>py_compile</code>、<code>gofmt</code>、<code>go vet</code>）、<code>make demo</code> 与 <code>make cross</code>（4 平台 CLI 产物）全部通过。</p>
+        </div>
+      </div>
+
+      <!-- 17 项集成测试详细表 -->
+      <div class="card" data-reveal style="margin-bottom: 24px;">
+        <div class="filter-bar">
+          <div>
+            <h3 class="card-title" style="margin: 0;">A. 原始 Unix 套接字与密码学集成测试（<code>tests/test_vault.py</code>）</h3>
+          </div>
+          <div class="filter-pills">
+            <button class="pill active" type="button" data-filter="all">全部 (17)</button>
+            <button class="pill" type="button" data-filter="crypto">密码与 NZS2 存储 (5)</button>
+            <button class="pill" type="button" data-filter="security">鉴权与安全加固 (5)</button>
+            <button class="pill" type="button" data-filter="lifecycle">状态机与审计 (4)</button>
+            <button class="pill" type="button" data-filter="cli">并发、边界与 CLI (3)</button>
+          </div>
+        </div>
+        <p id="test-filter-count" style="font-family: var(--font-mono); font-size: 12px; margin-bottom: 12px;">显示 17 / 17 项测试</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>测试用例</th>
+                <th>验证覆盖点</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-cat="crypto"><td>01</td><td><code>test_selftest</code></td><td>汇编内置 SM3、HMAC-SM3、PBKDF2-SM3、AES-256-GCM 标准向量自检</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="crypto"><td>02</td><td><code>test_init_store_format_and_crypto</code></td><td><code>NZS2</code> 192B 大端头、4096B 分桶对齐、磁盘零明文元数据泄漏、独立 Python 解密校验 <code>K_store</code> / <code>meta.mac</code> / <code>K_wrap</code></td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="crypto"><td>03</td><td><code>test_wrong_passphrase_and_tamper</code></td><td>错误口令退出码 <code>2</code>；篡改头部 AAD、外层密文、16B GCM 标签或尾部追加均退出码 <code>4</code></td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="security"><td>04</td><td><code>test_hello_and_protocol_errors</code></td><td><code>HELLO</code> 套件回显、审计序号递增、套接字 <code>0600</code>、未知操作码与畸形魔数关闭连接</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="security"><td>05</td><td><code>test_auth_security</code></td><td>±300s 时间窗过期、错误 MAC、错误主体及 1024 槽随机数重放拦截（<code>E_REPLAY</code>）</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="lifecycle"><td>06</td><td><code>test_secret_lifecycle_and_inspect</code></td><td>v1/v2/v3 轮换、CAS 冲突、<code>last4</code>、SM3 摘要、二进制值往返、<code>outer_nonce</code> 每次轮换与磁盘零泄漏</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="lifecycle"><td>07</td><td><code>test_state_transitions_and_zeroization</code></td><td>弃用/激活/吊销/销毁完整状态机、<code>E_EXPLICIT_REQUIRED</code>、密码学擦除与批量销毁计数</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="security"><td>08</td><td><code>test_capabilities_scope_prefix_rotate_revoke</code></td><td>能力前缀隔离、权限位拦截、能力轮换使旧编号即刻失效、禁止自吊销管理员能力</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="security"><td>09</td><td><code>test_cap_expiry_and_input_validation</code></td><td>短有效期能力自动过期、非法字符集/空值/越界权限位与过去有效期拒绝</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="lifecycle"><td>10</td><td><code>test_audit_pipeline_and_tail</code></td><td>回复前审计链完整性、独立派生 <code>K_audit</code> 逐条验证 HMAC-SM3、<code>AUDIT_VERIFY/HEAD/TAIL</code> 边界</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="lifecycle"><td>11</td><td><code>test_persistence_shutdown_and_restart</code></td><td>优雅 <code>SHUTDOWN</code>、套接字清理、重启后多版本无损恢复与审计序号连续性</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="cli"><td>12</td><td><code>test_concurrent_clients</code></td><td>16 并发连接隔离读取与单连接流水线帧顺序响应</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="cli"><td>13</td><td><code>test_boundary_64byte_names_and_prefixes</code></td><td>64B 极限秘密名与前缀、4096B 极限二进制值、能力轮换保前缀与重启无损恢复</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="security"><td>14</td><td><code>test_security_hardening_and_validation</code></td><td>防未认证枚举预言机、防 <code>SCOPE_CAP_MANAGE</code> 提权、保留标志位校验、超长帧 <code>E_FRAME_TOO_LARGE</code></td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="crypto"><td>15</td><td><code>test_store_audit_corruption_and_cli_errors</code></td><td>0 字节存储、截断 <code>NZS2</code> 头部、篡改二进制 <code>pepper_tag</code>、运行时审计截断与重启坏链（退出码 <code>5</code>）</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="cli"><td>16</td><td><code>test_response_overflow_and_nezha_admin</code></td><td>8160B 响应溢出保护、<code>--version=1</code> 回归、<code>all</code> 脱敏彩色表格（新旧同屏 + <code>--active</code>）与 <code>key.version</code>（<code>testing.1/.2/.3/.v2</code>）</td><td><span class="status-pass">● PASS</span></td></tr>
+              <tr data-cat="crypto"><td>17</td><td><code>test_v1_backward_compat_and_auto_upgrade</code></td><td>无损解锁旧版 v1 文本存储，写入后自动升级为 <code>NZS2</code> 密文容器并在重启后正常读取</td><td><span class="status-pass">● PASS</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 多语言实测表 & 构建产物表 -->
+      <div class="grid-2">
+        <div class="card" data-reveal>
+          <h3 class="card-title">B. 14 语言双模式接入实测（<code>demo/run_all.sh</code>）</h3>
+          <p>均以真实受限开发者能力 <code>dev_demo (read,deprecated_ok, prefix=testing)</code> 校验 <code>testing = new-secret-v2</code> 且 <code>testing.1 = old-secret-v1</code>。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>语言</th>
+                  <th>极简版 (<code>demo/</code>)</th>
+                  <th>原始协议版 (<code>demo/raw/</code>)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Bash</td><td><span class="status-pass">● PASS</span></td><td><span class="status-skip">— (调用 CLI)</span></td></tr>
+                <tr><td>C (C11)</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>C++ (C++17)</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>Python 3</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>JavaScript (Node.js)</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>Ruby</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>Go</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>Dart / Flutter</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>Java (JDK 25)</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>Erlang / OTP</td><td><span class="status-pass">● PASS</span></td><td><span class="status-pass">● PASS</span></td></tr>
+                <tr><td>Rust / Scala / .NET / Pascal</td><td colspan="2"><span class="status-skip">◌ 代码就绪（当前测试宿主机未装对应运行时或本地 Homebrew rustc 依赖失配）</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" data-reveal>
+          <h3 class="card-title">C. 静态检查、一键演示与跨平台构建</h3>
+          <div class="table-wrap" style="margin-bottom: 16px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>检查项</th>
+                  <th>命令</th>
+                  <th>实测结果</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>密码学自检</td><td><code>make selftest</code></td><td><span class="status-pass">● selftest=ok</span></td></tr>
+                <tr><td>中文文档与链接检查</td><td><code>make docs-check</code></td><td><span class="status-pass">● docs=ok files=7</span></td></tr>
+                <tr><td>全仓库静态检查</td><td><code>make lint</code></td><td><span class="status-pass">● sh / py / gofmt / vet PASS</span></td></tr>
+                <tr><td>端到端一键演示</td><td><code>make demo</code></td><td><span class="status-pass">● 5/5 步骤 PASS</span></td></tr>
+                <tr><td>4 平台 CLI 交叉编译</td><td><code>make cross</code></td><td><span class="status-pass">● 4 产物构建成功</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="font-size: 13px;">
+            交叉编译产物（<code>CGO_ENABLED=0 -trimpath</code>）：<br>
+            <code>nezha-admin-darwin-arm64</code> (3.5M) · <code>darwin-amd64</code> (3.7M) · <code>linux-arm64</code> (3.5M) · <code>linux-amd64</code> (3.6M)
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 页脚 -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="brand">
+        <span class="seal-stamp seal-brand">密</span>
+        <div class="brand-text">
+          <span class="brand-name">哪吒密库 · NezhaVault</span>
+          <span class="brand-sub">玄墨朱砂 · 零赖汇编密库</span>
+        </div>
+      </div>
+
+      <div class="footer-links">
+        <a href="ARCHITECTURE.md">ARCHITECTURE</a>
+        <a href="STORE_FORMAT.md">STORE_FORMAT</a>
+        <a href="KEYS_AND_CAPABILITIES.md">KEYS &amp; CAPS</a>
+        <a href="WIRE_PROTOCOL.md">WIRE_PROTOCOL</a>
+        <a href="STATE_MACHINE.md">STATE_MACHINE</a>
+        <a href="AUDIT_PIPELINE.md">AUDIT_PIPELINE</a>
+        <a href="#top">↑ 返回顶部</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

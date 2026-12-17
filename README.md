@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml"><img src="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://gitlab.com/ctkqiang/NezhaVault/-/pipelines"><img src="https://gitlab.com/ctkqiang/NezhaVault/badges/main/pipeline.svg" alt="GitLab CI"></a>
+  <a href="https://ctkqiang.github.io/NezhaVault/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-C8232C?style=flat" alt="Docs"></a>
 </p>
 
 <p align="center">
@@ -222,6 +223,21 @@ make help       # 查看全部构建目标
 
 支持的 `make` 选项：`VERBOSE=1`、`MACOS_MIN=14.0`、`PREFIX=~/.local`、`CC=clang`。
 
+## 测试与验证报告
+
+完整交互式 HTML 文档与全量测试矩阵见 GitHub Pages 文档站：**[https://ctkqiang.github.io/NezhaVault/](https://ctkqiang.github.io/NezhaVault/)**（源码位于 [`docs/index.html`](docs/index.html)，开启 GitHub Pages 选择 `GitHub Actions` 或 `main /docs` 即可发布）。
+
+以下为 Apple Silicon (`arm64` macOS) 实测结果汇总：
+
+| 验证套件 | 命令 | 结果 | 覆盖重点 |
+| --- | --- | --- | --- |
+| 密码学自检 | `make selftest` | **PASS** (`selftest=ok`) | SM3、HMAC-SM3、PBKDF2-SM3、AES-256-GCM 向量 |
+| 集成与安全测试 | `make test` (`tests/test_vault.py`) | **17 / 17 PASS** | `NZS2` 全文件加密、4KB 填充与零明文元数据、头部/密文/标签篡改、重放/鉴权/前缀隔离、审计链 `F_FULLFSYNC`、16 并发连接、64B/4KB 边界、`./nezha all` 脱敏表格、`key.version`（`testing.1`/`.2`/`.3`）、旧版 v1 自动升级 |
+| 14 语言极简接入实测 | `sh demo/run_all.sh` | **10 / 10 已装运行时 PASS** | Bash、C、C++、Python、JS、Ruby、Go、Dart、Java、Erlang 全部通过受限能力 `dev_demo` 读取 `testing` 与 `testing.1`（Rust/Scala/.NET/Pascal 代码已就绪） |
+| 原始协议接入实测 | `sh demo/run_all.sh --raw` | **9 / 9 已装运行时 PASS** | 零子进程 `NZV1` + SM3 直连校验全部通过 |
+| 静态检查与文档校验 | `make lint` | **PASS** (`docs=ok files=7`) | Markdown 相对链接、`sh -n`、`py_compile`、`gofmt`、`go vet` |
+| 跨平台 CLI 构建与演示 | `make cross && make demo` | **PASS** | 交叉编译 `darwin`/`linux` (`arm64`/`amd64`) 4 产物 + 端到端 5 步演示 |
+
 ## 持续集成
 
 | 平台 | 配置文件 | 运行环境 | 检查内容 |
@@ -392,6 +408,7 @@ make go-tool
 
 ## 文档
 
+- [`docs/index.html`](docs/index.html) — GitHub Pages 静态 HTML/CSS/JS 官方文档站（玄墨朱砂双极主题、14 语言交互切换与完整测试报告）。
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — 机器核心结构、生命周期、内存模型、密码核心、提交流水线、扩展性与威胁模型。
 - [`docs/WIRE_PROTOCOL.md`](docs/WIRE_PROTOCOL.md) — 完整二进制协议规范。
 - [`docs/STATE_MACHINE.md`](docs/STATE_MACHINE.md) — 版本状态、状态转换、不变量与错误语义。
