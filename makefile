@@ -48,7 +48,7 @@ LDFLAGS := -arch $(ARCH) -nostartfiles -Wl,-e,_start -Wl,-platform_version,macos
 SRCS := $(sort $(wildcard src/*/*.s))
 OBJS := $(patsubst src/%.s,$(BUILD)/obj/%.o,$(SRCS))
 
-.PHONY: all help build selftest test check go-tool clean
+.PHONY: all help build selftest test check docs-check go-tool clean
 
 .DEFAULT_GOAL := help
 
@@ -68,6 +68,7 @@ help:
 	tgt selftest '运行 SM3、AES-256 与 AES-256-GCM 内置向量'; \
 	tgt test '运行原始 Unix 套接字集成测试套件'; \
 	tgt check '依次执行 selftest 与 test'; \
+	tgt docs-check '校验中文文档存在与相对链接完整性'; \
 	sec 'other'; \
 	tgt all '构建汇编核心'; \
 	tgt clean '删除 build/ 构建产物'; \
@@ -92,6 +93,9 @@ test: $(BIN)
 	$(call step,python3 tests/test_vault.py,$(BLU),TEST tests/test_vault.py)
 
 check: selftest test
+
+docs-check:
+	$(call step,python3 tests/check_docs.py,$(BLU),DOCS tests/check_docs.py)
 
 go-tool: build
 	$(call step,cd tools/nezha-admin && go build -o ../../build/nezha-admin .,$(BLU),GO   tools/nezha-admin)
