@@ -375,8 +375,8 @@ func dumpTLVs(w io.Writer, tlvs []tlvPair, indent string) {
 // 列出全局参数、环境变量以及各子命令的选项说明。
 func usage() {
 	fmt.Fprintf(os.Stderr, `nezha-admin: raw-frame Go caller for NezhaVault
-usage: nezha-admin [--socket PATH] [--admin-id ID] [--admin-key HEX] [--dev DEV_ID] [--verbose] <command> [args]
-env:   NEZHA_SOCKET, NEZHA_ADMIN_ID, NEZHA_ADMIN_KEY (or auto-loaded from $NEZHA_ENV / ~/.nezha/admin.env)
+usage: nezha-admin [--socket PATH] [--admin-id|--cap-id ID] [--admin-key|--cap-key HEX] [--dev DEV_ID] [--verbose] <command> [args]
+env:   NEZHA_SOCKET, NEZHA_ADMIN_ID/NEZHA_CAP_ID, NEZHA_ADMIN_KEY/NEZHA_CAP_KEY, NEZHA_DEV_ID (or auto-loaded from $NEZHA_ENV / ~/.nezha/admin.env)
 commands (flags or positional shorthand both work):
   hello
   put <name> <value>              | put --name N --value V [--cas N]
@@ -533,9 +533,9 @@ func main() {
 	}
 
 	socketPath := getDefault("NEZHA_SOCKET", "nezha.sock")
-	adminID := getDefault("NEZHA_ADMIN_ID", "")
-	adminKeyHex := getDefault("NEZHA_ADMIN_KEY", "")
-	devPrincipal := os.Getenv("NEZHA_DEV_ID")
+	adminID := getDefault("NEZHA_CAP_ID", getDefault("NEZHA_ADMIN_ID", ""))
+	adminKeyHex := getDefault("NEZHA_CAP_KEY", getDefault("NEZHA_ADMIN_KEY", ""))
+	devPrincipal := getDefault("NEZHA_DEV_ID", "")
 	verbose := false
 
 	global := flag.NewFlagSet("nezha-admin", flag.ContinueOnError)
@@ -543,7 +543,9 @@ func main() {
 	global.Usage = usage
 	global.StringVar(&socketPath, "socket", socketPath, "")
 	global.StringVar(&adminID, "admin-id", adminID, "")
+	global.StringVar(&adminID, "cap-id", adminID, "")
 	global.StringVar(&adminKeyHex, "admin-key", adminKeyHex, "")
+	global.StringVar(&adminKeyHex, "cap-key", adminKeyHex, "")
 	global.StringVar(&devPrincipal, "dev", devPrincipal, "")
 	global.BoolVar(&verbose, "verbose", false, "")
 	if err := global.Parse(os.Args[1:]); err != nil {

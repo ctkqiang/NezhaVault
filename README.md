@@ -53,6 +53,74 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 
 ---
 
+## 如何写入与获取密钥值
+
+### 1. 写入与更新密钥
+
+```sh
+# 写入新密钥（生成 v1）
+./nezha put api_key "sk-live-123456"
+
+# 再次写入同名密钥会自动生成 v2 并设为活跃版本，旧版本保留为 deprecated
+./nezha put api_key "sk-live-999999"
+
+# 可选：乐观锁写入（仅当当前最高版本为 2 时才允许写入 v3）
+./nezha put api_key "sk-live-v3" --cas 2
+```
+
+### 2. 读取密钥值
+
+```sh
+# 读取当前活跃版本（带尾部换行，适合终端查看）
+./nezha get api_key
+
+# 仅输出原始字节（不附加换行，推荐用于脚本、管道与环境变量注入）
+./nezha get api_key --raw
+
+# 直接注入到当前 Shell 环境变量或传给应用
+export API_KEY="$(./nezha get api_key --raw)"
+
+# 读取指定历史版本（需显式指定版本号，例如读取已弃用的 v1）
+./nezha get api_key 1
+./nezha get api_key 1 --raw
+```
+
+### 3. 只查看元数据（不暴露明文）
+
+```sh
+./nezha list                    # 列出所有密钥名称及活跃版本
+./nezha list prod_              # 按前缀过滤列出密钥
+./nezha inspect api_key         # 查看全部版本的状态、时间、末四位与 SM3 摘要（无明文）
+```
+
+### 4. 在生产应用中使用受限开发者能力读取
+
+建议为每个应用或工作节点签发最小权限的开发者能力，而不是分发管理员密钥：
+
+```sh
+# 1) 管理员签发只读能力（仅允许访问 prod_ 开头的密钥）
+./nezha cap-issue worker1 read,inspect,list prod_
+# 从输出中记下：
+#   0x000c -> 16 位十六进制 cap_id
+#   0x000b -> 64 位十六进制 cap_key（仅显示一次）
+
+# 2) 应用侧使用该开发者能力读取密钥值
+./build/nezha-admin \
+  --socket ~/.nezha/nezha.sock \
+  --dev worker1 \
+  --cap-id <16位cap_id> \
+  --cap-key <64位cap_key> \
+  get prod_api_key --raw
+
+# 也可以通过环境变量传递凭据（NEZHA_SOCKET / NEZHA_DEV_ID / NEZHA_CAP_ID / NEZHA_CAP_KEY）
+NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
+  ./build/nezha-admin get prod_api_key --raw
+```
+
+> 提示：即使服务停止、重启或异常被杀，已写入的密钥都已以全文件加密 `NZS2` 格式落盘在 `~/.nezha/store.nezha`，不会丢失；重新执行 `./nezha start` 输入口令即可恢复读取。
+
+---
+
 ## 构建与常用命令
 
 ```sh
