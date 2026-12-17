@@ -1,540 +1,551 @@
-// store.nezha 顶层解析、密封校验与映射模块。
-// 逐行解析 key=value 文本，校验最终 meta.mac，归一化活跃版本并映射存储文件。
+// parse.s -- store.nezha 顶层解析、密封校验与文件映射。
+//
+// 逐行解析 key=value 文本，校验末尾 meta.mac，归一化活跃版本并以只读 mmap
+// 映射存储文件。
 
 .include "sys.inc"
 .include "nezha.inc"
 
-.section __TEXT,__text
+.text
 
 // 解析单行 key=value 并将其分发到头部字段、秘密行或能力行。
-// 函数区分 format、vault、kdf、iter、salt、verifier、master_fp、pepper 字段与 meta.mac 密封行，并记录密封行在文件中的偏移。
-.globl _parse_line
+// 函数区分 format、vault、kdf、iter、salt、verifier、master_fp、pepper 字段与
+// meta.mac 密封行，并记录密封行在文件中的偏移。
+.globl  _parse_line
 .p2align 2
 _parse_line:
-    stp x29, x30, [sp, #-16]!
-    stp x19, x20, [sp, #-80]!
-    stp x21, x22, [sp, #16]
-    stp x23, x24, [sp, #32]
-    stp x25, x26, [sp, #48]
-    mov x19, x0
-    mov x20, x1
-    mov x21, x2
-    mov x22, x3
-    mov x23, x4
+    stp     x29, x30, [sp, #-16]!
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
 
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_format@PAGE
-    add x2, x2, s_p_format@PAGEOFF
-    mov x3, #6
-    bl _field_eq
-    cbz x0, .Lpl_try_vault
-    cmp x22, #13
-    b.ne .Lpl_bad
-    mov x0, x21
-    adrp x1, _s_fmt@PAGE
-    add x1, x1, _s_fmt@PAGEOFF
-    add x1, x1, #7
-    mov x2, #13
-    bl _ct_equal
-    cbz x0, .Lpl_bad
-    b .Lpl_ok
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    mov     x22, x3
+    mov     x23, x4
+
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_format@PAGE
+    add     x2, x2, s_p_format@PAGEOFF
+    mov     x3, #6
+    bl      _field_eq
+    cbz     x0, .Lpl_try_vault
+    cmp     x22, #13
+    b.ne    .Lpl_bad
+    mov     x0, x21
+    adrp    x1, _s_fmt@PAGE
+    add     x1, x1, _s_fmt@PAGEOFF
+    add     x1, x1, #7
+    mov     x2, #13
+    bl      _ct_equal
+    cbz     x0, .Lpl_bad
+    b       .Lpl_ok
 
 .Lpl_try_vault:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_vault@PAGE
-    add x2, x2, s_p_vault@PAGEOFF
-    mov x3, #5
-    bl _field_eq
-    cbz x0, .Lpl_try_kdf
-    mov x0, x21
-    mov x1, x22
-    mov x2, #1
-    mov x3, #63
-    bl _valid_ident
-    cbz x0, .Lpl_bad
-    adrp x0, _g_vault_id@PAGE
-    add x0, x0, _g_vault_id@PAGEOFF
-    mov x1, #64
-    bl _secure_zero
-    adrp x0, _g_vault_id@PAGE
-    add x0, x0, _g_vault_id@PAGEOFF
-    mov x1, x21
-    mov x2, x22
-    bl _memcpy
-    adrp x0, _g_vault_id_len@PAGE
-    add x0, x0, _g_vault_id_len@PAGEOFF
-    str x22, [x0]
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_vault@PAGE
+    add     x2, x2, s_p_vault@PAGEOFF
+    mov     x3, #5
+    bl      _field_eq
+    cbz     x0, .Lpl_try_kdf
+    mov     x0, x21
+    mov     x1, x22
+    mov     x2, #1
+    mov     x3, #63
+    bl      _valid_ident
+    cbz     x0, .Lpl_bad
+    adrp    x0, _g_vault_id@PAGE
+    add     x0, x0, _g_vault_id@PAGEOFF
+    mov     x1, #64
+    bl      _secure_zero
+    adrp    x0, _g_vault_id@PAGE
+    add     x0, x0, _g_vault_id@PAGEOFF
+    mov     x1, x21
+    mov     x2, x22
+    bl      _memcpy
+    adrp    x0, _g_vault_id_len@PAGE
+    add     x0, x0, _g_vault_id_len@PAGEOFF
+    str     x22, [x0]
+    b       .Lpl_ok
 
 .Lpl_try_kdf:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_kdf@PAGE
-    add x2, x2, s_p_kdf@PAGEOFF
-    mov x3, #3
-    bl _field_eq
-    cbz x0, .Lpl_try_iter
-    cmp x22, #15
-    b.ne .Lpl_bad
-    mov x0, x21
-    adrp x1, s_hdr_kdfval@PAGE
-    add x1, x1, s_hdr_kdfval@PAGEOFF
-    mov x2, #15
-    bl _ct_equal
-    cbz x0, .Lpl_bad
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_kdf@PAGE
+    add     x2, x2, s_p_kdf@PAGEOFF
+    mov     x3, #3
+    bl      _field_eq
+    cbz     x0, .Lpl_try_iter
+    cmp     x22, #15
+    b.ne    .Lpl_bad
+    mov     x0, x21
+    adrp    x1, s_hdr_kdfval@PAGE
+    add     x1, x1, s_hdr_kdfval@PAGEOFF
+    mov     x2, #15
+    bl      _ct_equal
+    cbz     x0, .Lpl_bad
+    b       .Lpl_ok
 
 .Lpl_try_iter:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_iter@PAGE
-    add x2, x2, s_p_iter@PAGEOFF
-    mov x3, #4
-    bl _field_eq
-    cbz x0, .Lpl_try_salt
-    sub sp, sp, #16
-    mov x0, x21
-    mov x1, x22
-    mov x2, sp
-    bl _dec_to_u64
-    ldr x1, [sp]
-    add sp, sp, #16
-    cbnz x0, .Lpl_bad
-    cmp x1, #1
-    b.lo .Lpl_bad
-    ldr x2, =5000000
-    cmp x1, x2
-    b.hi .Lpl_bad
-    adrp x0, _g_iterations@PAGE
-    add x0, x0, _g_iterations@PAGEOFF
-    str w1, [x0]
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_iter@PAGE
+    add     x2, x2, s_p_iter@PAGEOFF
+    mov     x3, #4
+    bl      _field_eq
+    cbz     x0, .Lpl_try_salt
+    sub     sp, sp, #16
+    mov     x0, x21
+    mov     x1, x22
+    mov     x2, sp
+    bl      _dec_to_u64
+    ldr     x1, [sp]
+    add     sp, sp, #16
+    cbnz    x0, .Lpl_bad
+    cmp     x1, #1
+    b.lo    .Lpl_bad
+    ldr     x2, =5000000
+    cmp     x1, x2
+    b.hi    .Lpl_bad
+    adrp    x0, _g_iterations@PAGE
+    add     x0, x0, _g_iterations@PAGEOFF
+    str     w1, [x0]
+    b       .Lpl_ok
 
 .Lpl_try_salt:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_salt@PAGE
-    add x2, x2, s_p_salt@PAGEOFF
-    mov x3, #4
-    bl _field_eq
-    cbz x0, .Lpl_try_verifier
-    adrp x0, _g_salt@PAGE
-    add x0, x0, _g_salt@PAGEOFF
-    mov x1, x21
-    mov x2, x22
-    mov x3, #32
-    bl _hex_field
-    cbnz x0, .Lpl_bad
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_salt@PAGE
+    add     x2, x2, s_p_salt@PAGEOFF
+    mov     x3, #4
+    bl      _field_eq
+    cbz     x0, .Lpl_try_verifier
+    adrp    x0, _g_salt@PAGE
+    add     x0, x0, _g_salt@PAGEOFF
+    mov     x1, x21
+    mov     x2, x22
+    mov     x3, #32
+    bl      _hex_field
+    cbnz    x0, .Lpl_bad
+    b       .Lpl_ok
 
 .Lpl_try_verifier:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_verifier@PAGE
-    add x2, x2, s_p_verifier@PAGEOFF
-    mov x3, #8
-    bl _field_eq
-    cbz x0, .Lpl_try_masterfp
-    adrp x0, _g_verifier@PAGE
-    add x0, x0, _g_verifier@PAGEOFF
-    mov x1, x21
-    mov x2, x22
-    mov x3, #32
-    bl _hex_field
-    cbnz x0, .Lpl_bad
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_verifier@PAGE
+    add     x2, x2, s_p_verifier@PAGEOFF
+    mov     x3, #8
+    bl      _field_eq
+    cbz     x0, .Lpl_try_masterfp
+    adrp    x0, _g_verifier@PAGE
+    add     x0, x0, _g_verifier@PAGEOFF
+    mov     x1, x21
+    mov     x2, x22
+    mov     x3, #32
+    bl      _hex_field
+    cbnz    x0, .Lpl_bad
+    b       .Lpl_ok
 
 .Lpl_try_masterfp:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_masterfp@PAGE
-    add x2, x2, s_p_masterfp@PAGEOFF
-    mov x3, #9
-    bl _field_eq
-    cbz x0, .Lpl_try_pepnonce
-    adrp x0, _g_master_fp@PAGE
-    add x0, x0, _g_master_fp@PAGEOFF
-    mov x1, x21
-    mov x2, x22
-    mov x3, #32
-    bl _hex_field
-    cbnz x0, .Lpl_bad
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_masterfp@PAGE
+    add     x2, x2, s_p_masterfp@PAGEOFF
+    mov     x3, #9
+    bl      _field_eq
+    cbz     x0, .Lpl_try_pepnonce
+    adrp    x0, _g_master_fp@PAGE
+    add     x0, x0, _g_master_fp@PAGEOFF
+    mov     x1, x21
+    mov     x2, x22
+    mov     x3, #32
+    bl      _hex_field
+    cbnz    x0, .Lpl_bad
+    b       .Lpl_ok
 
 .Lpl_try_pepnonce:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_pepnonce@PAGE
-    add x2, x2, s_p_pepnonce@PAGEOFF
-    mov x3, #12
-    bl _field_eq
-    cbz x0, .Lpl_try_pepct
-    adrp x0, _g_pepper_nonce@PAGE
-    add x0, x0, _g_pepper_nonce@PAGEOFF
-    mov x1, x21
-    mov x2, x22
-    mov x3, #12
-    bl _hex_field
-    cbnz x0, .Lpl_bad
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_pepnonce@PAGE
+    add     x2, x2, s_p_pepnonce@PAGEOFF
+    mov     x3, #12
+    bl      _field_eq
+    cbz     x0, .Lpl_try_pepct
+    adrp    x0, _g_pepper_nonce@PAGE
+    add     x0, x0, _g_pepper_nonce@PAGEOFF
+    mov     x1, x21
+    mov     x2, x22
+    mov     x3, #12
+    bl      _hex_field
+    cbnz    x0, .Lpl_bad
+    b       .Lpl_ok
 
 .Lpl_try_pepct:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_pepct@PAGE
-    add x2, x2, s_p_pepct@PAGEOFF
-    mov x3, #9
-    bl _field_eq
-    cbz x0, .Lpl_try_peptag
-    adrp x0, _g_pepper_ct@PAGE
-    add x0, x0, _g_pepper_ct@PAGEOFF
-    mov x1, x21
-    mov x2, x22
-    mov x3, #32
-    bl _hex_field
-    cbnz x0, .Lpl_bad
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_pepct@PAGE
+    add     x2, x2, s_p_pepct@PAGEOFF
+    mov     x3, #9
+    bl      _field_eq
+    cbz     x0, .Lpl_try_peptag
+    adrp    x0, _g_pepper_ct@PAGE
+    add     x0, x0, _g_pepper_ct@PAGEOFF
+    mov     x1, x21
+    mov     x2, x22
+    mov     x3, #32
+    bl      _hex_field
+    cbnz    x0, .Lpl_bad
+    b       .Lpl_ok
 
 .Lpl_try_peptag:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_peptag@PAGE
-    add x2, x2, s_p_peptag@PAGEOFF
-    mov x3, #10
-    bl _field_eq
-    cbz x0, .Lpl_try_metamac
-    adrp x0, _g_pepper_tag@PAGE
-    add x0, x0, _g_pepper_tag@PAGEOFF
-    mov x1, x21
-    mov x2, x22
-    mov x3, #16
-    bl _hex_field
-    cbnz x0, .Lpl_bad
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_peptag@PAGE
+    add     x2, x2, s_p_peptag@PAGEOFF
+    mov     x3, #10
+    bl      _field_eq
+    cbz     x0, .Lpl_try_metamac
+    adrp    x0, _g_pepper_tag@PAGE
+    add     x0, x0, _g_pepper_tag@PAGEOFF
+    mov     x1, x21
+    mov     x2, x22
+    mov     x3, #16
+    bl      _hex_field
+    cbnz    x0, .Lpl_bad
+    b       .Lpl_ok
 
 .Lpl_try_metamac:
-    mov x0, x19
-    mov x1, x20
-    adrp x2, s_p_metamac@PAGE
-    add x2, x2, s_p_metamac@PAGEOFF
-    mov x3, #8
-    bl _field_eq
-    cbz x0, .Lpl_try_secret
-    adrp x0, _g_meta_mac_val@PAGE
-    add x0, x0, _g_meta_mac_val@PAGEOFF
-    mov x1, x21
-    mov x2, x22
-    mov x3, #32
-    bl _hex_field
-    cbnz x0, .Lpl_bad
-    adrp x0, _g_meta_line_off@PAGE
-    add x0, x0, _g_meta_line_off@PAGEOFF
-    str x23, [x0]
-    b .Lpl_ok
+    mov     x0, x19
+    mov     x1, x20
+    adrp    x2, s_p_metamac@PAGE
+    add     x2, x2, s_p_metamac@PAGEOFF
+    mov     x3, #8
+    bl      _field_eq
+    cbz     x0, .Lpl_try_secret
+    adrp    x0, _g_meta_mac_val@PAGE
+    add     x0, x0, _g_meta_mac_val@PAGEOFF
+    mov     x1, x21
+    mov     x2, x22
+    mov     x3, #32
+    bl      _hex_field
+    cbnz    x0, .Lpl_bad
+    adrp    x0, _g_meta_line_off@PAGE
+    add     x0, x0, _g_meta_line_off@PAGEOFF
+    str     x23, [x0]
+    b       .Lpl_ok
 
 .Lpl_try_secret:
-    cmp x20, #7
-    b.lo .Lpl_try_cap
-    mov x0, x19
-    adrp x1, s_p_secret@PAGE
-    add x1, x1, s_p_secret@PAGEOFF
-    mov x2, #7
-    bl _str_eq_n
-    cbz x0, .Lpl_try_cap
-    mov x0, x19
-    mov x1, x20
-    mov x2, x21
-    mov x3, x22
-    bl _parse_secret_line
-    b .Lpl_ret
+    cmp     x20, #7
+    b.lo    .Lpl_try_cap
+    mov     x0, x19
+    adrp    x1, s_p_secret@PAGE
+    add     x1, x1, s_p_secret@PAGEOFF
+    mov     x2, #7
+    bl      _str_eq_n
+    cbz     x0, .Lpl_try_cap
+    mov     x0, x19
+    mov     x1, x20
+    mov     x2, x21
+    mov     x3, x22
+    bl      _parse_secret_line
+    b       .Lpl_ret
 
 .Lpl_try_cap:
-    cmp x20, #4
-    b.lo .Lpl_bad
-    mov x0, x19
-    adrp x1, s_p_cap@PAGE
-    add x1, x1, s_p_cap@PAGEOFF
-    mov x2, #4
-    bl _str_eq_n
-    cbz x0, .Lpl_bad
-    mov x0, x19
-    mov x1, x20
-    mov x2, x21
-    mov x3, x22
-    bl _parse_cap_line
-    b .Lpl_ret
+    cmp     x20, #4
+    b.lo    .Lpl_bad
+    mov     x0, x19
+    adrp    x1, s_p_cap@PAGE
+    add     x1, x1, s_p_cap@PAGEOFF
+    mov     x2, #4
+    bl      _str_eq_n
+    cbz     x0, .Lpl_bad
+    mov     x0, x19
+    mov     x1, x20
+    mov     x2, x21
+    mov     x3, x22
+    bl      _parse_cap_line
+    b       .Lpl_ret
 
 .Lpl_ok:
-    mov x0, #0
-    b .Lpl_ret
+    mov     x0, #0
+    b       .Lpl_ret
 
 .Lpl_bad:
-    mov x0, #-1
+    mov     x0, #-1
 
 .Lpl_ret:
-    ldp x25, x26, [sp, #48]
-    ldp x23, x24, [sp, #32]
-    ldp x21, x22, [sp, #16]
-    ldp x19, x20, [sp], #80
-    ldp x29, x30, [sp], #16
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ldp     x29, x30, [sp], #16
     ret
 
 // 按行扫描完整 store 缓冲区并重建内存状态。
-// 函数校验每行 split 结果与字段格式，记录 meta.mac 行偏移，调用状态归一化，并在缺少必要头部字段时返回失败。
-.globl _store_parse
+// 函数校验每行 split 结果与字段格式，记录 meta.mac 行偏移，调用状态归一化，
+// 并在缺少必要头部字段时返回失败。
+.globl  _store_parse
 .p2align 2
 _store_parse:
-    stp x29, x30, [sp, #-16]!
-    stp x19, x20, [sp, #-96]!
-    stp x21, x22, [sp, #16]
-    stp x23, x24, [sp, #32]
-    stp x25, x26, [sp, #48]
-    stp x27, x28, [sp, #64]
-    mov x26, x0
-    mov x19, x0
-    add x20, x0, x1
-    adrp x0, _g_meta_line_off@PAGE
-    add x0, x0, _g_meta_line_off@PAGEOFF
-    str xzr, [x0]
-    adrp x0, _g_vault_id_len@PAGE
-    add x0, x0, _g_vault_id_len@PAGEOFF
-    str xzr, [x0]
-    adrp x0, _g_iterations@PAGE
-    add x0, x0, _g_iterations@PAGEOFF
-    str wzr, [x0]
-    bl _state_clear
+    stp     x29, x30, [sp, #-16]!
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+
+    mov     x26, x0
+    mov     x19, x0
+    add     x20, x0, x1
+    adrp    x0, _g_meta_line_off@PAGE
+    add     x0, x0, _g_meta_line_off@PAGEOFF
+    str     xzr, [x0]
+    adrp    x0, _g_vault_id_len@PAGE
+    add     x0, x0, _g_vault_id_len@PAGEOFF
+    str     xzr, [x0]
+    adrp    x0, _g_iterations@PAGE
+    add     x0, x0, _g_iterations@PAGEOFF
+    str     wzr, [x0]
+    bl      _state_clear
 
 .Lstp_loop:
-    cmp x19, x20
-    b.hs .Lstp_done
-    mov x21, x19
+    cmp     x19, x20
+    b.hs    .Lstp_done
+    mov     x21, x19
 
 .Lstp_scan:
-    cmp x19, x20
-    b.hs .Lstp_bad
-    ldrb w0, [x19]
-    cmp w0, #'\n'
-    b.eq .Lstp_nl
-    add x19, x19, #1
-    b .Lstp_scan
+    cmp     x19, x20
+    b.hs    .Lstp_bad
+    ldrb    w0, [x19]
+    cmp     w0, #'\n'
+    b.eq    .Lstp_nl
+    add     x19, x19, #1
+    b       .Lstp_scan
 
 .Lstp_nl:
-    mov x22, x19
-    add x19, x19, #1
-    sub x23, x22, x21
-    cbz x23, .Lstp_bad
-    mov x24, x21
+    mov     x22, x19
+    add     x19, x19, #1
+    sub     x23, x22, x21
+    cbz     x23, .Lstp_bad
+    mov     x24, x21
 
 .Lstp_eq:
-    cmp x24, x22
-    b.hs .Lstp_bad
-    ldrb w0, [x24]
-    cmp w0, #'='
-    b.eq .Lstp_eq_found
-    add x24, x24, #1
-    b .Lstp_eq
+    cmp     x24, x22
+    b.hs    .Lstp_bad
+    ldrb    w0, [x24]
+    cmp     w0, #'='
+    b.eq    .Lstp_eq_found
+    add     x24, x24, #1
+    b       .Lstp_eq
 
 .Lstp_eq_found:
-    mov x25, x24
-    sub x25, x25, x21
-    add x27, x24, #1
-    sub x28, x22, x27
-    sub x4, x21, x26
-    mov x0, x21
-    mov x1, x25
-    mov x2, x27
-    mov x3, x28
-    bl _parse_line
-    cbnz x0, .Lstp_bad
-    b .Lstp_loop
+    mov     x25, x24
+    sub     x25, x25, x21
+    add     x27, x24, #1
+    sub     x28, x22, x27
+    sub     x4, x21, x26
+    mov     x0, x21
+    mov     x1, x25
+    mov     x2, x27
+    mov     x3, x28
+    bl      _parse_line
+    cbnz    x0, .Lstp_bad
+    b       .Lstp_loop
 
 .Lstp_done:
-    adrp x0, _g_meta_line_off@PAGE
-    add x0, x0, _g_meta_line_off@PAGEOFF
-    ldr x0, [x0]
-    cbz x0, .Lstp_bad
-    adrp x0, _g_vault_id_len@PAGE
-    add x0, x0, _g_vault_id_len@PAGEOFF
-    ldr x0, [x0]
-    cbz x0, .Lstp_bad
-    adrp x0, _g_iterations@PAGE
-    add x0, x0, _g_iterations@PAGEOFF
-    ldr w0, [x0]
-    cbz w0, .Lstp_bad
-    bl _state_normalize
-    mov x0, #0
-    b .Lstp_ret
+    adrp    x0, _g_meta_line_off@PAGE
+    add     x0, x0, _g_meta_line_off@PAGEOFF
+    ldr     x0, [x0]
+    cbz     x0, .Lstp_bad
+    adrp    x0, _g_vault_id_len@PAGE
+    add     x0, x0, _g_vault_id_len@PAGEOFF
+    ldr     x0, [x0]
+    cbz     x0, .Lstp_bad
+    adrp    x0, _g_iterations@PAGE
+    add     x0, x0, _g_iterations@PAGEOFF
+    ldr     w0, [x0]
+    cbz     w0, .Lstp_bad
+    bl      _state_normalize
+    mov     x0, #0
+    b       .Lstp_ret
 
 .Lstp_bad:
-    mov x0, #-1
+    mov     x0, #-1
 
 .Lstp_ret:
-    ldp x27, x28, [sp, #64]
-    ldp x25, x26, [sp, #48]
-    ldp x23, x24, [sp, #32]
-    ldp x21, x22, [sp, #16]
-    ldp x19, x20, [sp], #96
-    ldp x29, x30, [sp], #16
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ldp     x29, x30, [sp], #16
     ret
 
 // 验证 store.nezha 的最终密封行。
-// 要求 meta.mac 行恰好占文件末尾 74 字节，并使用 K_meta 对密封行之前的全部内容执行 HMAC-SM3 校验。
-.globl _store_verify_mac
+// 要求 meta.mac 行恰好占文件末尾 74 字节，并使用 K_meta 对密封行之前的全部内容执行
+// HMAC-SM3 校验。
+.globl  _store_verify_mac
 .p2align 2
 _store_verify_mac:
-    stp x29, x30, [sp, #-16]!
-    stp x19, x20, [sp, #-32]!
-    mov x19, x0
-    mov x20, x1
-    adrp x0, _g_meta_line_off@PAGE
-    add x0, x0, _g_meta_line_off@PAGEOFF
-    ldr x2, [x0]
-    cbz x2, .Lsvm_bad
-    cmp x2, x20
-    b.hs .Lsvm_bad
-    sub x3, x20, x2
-    cmp x3, #74
-    b.ne .Lsvm_bad
-    adrp x0, _g_k_meta@PAGE
-    add x0, x0, _g_k_meta@PAGEOFF
-    mov x1, #32
-    mov x3, x2
-    mov x2, x19
-    adrp x4, _g_meta_mac_val@PAGE
-    add x4, x4, _g_meta_mac_val@PAGEOFF
-    bl _hmac_verify
-    cmp x0, #1
-    b.ne .Lsvm_bad
-    mov x0, #0
-    b .Lsvm_ret
+    stp     x29, x30, [sp, #-16]!
+    stp     x19, x20, [sp, #-32]!
+
+    mov     x19, x0
+    mov     x20, x1
+    adrp    x0, _g_meta_line_off@PAGE
+    add     x0, x0, _g_meta_line_off@PAGEOFF
+    ldr     x2, [x0]
+    cbz     x2, .Lsvm_bad
+    cmp     x2, x20
+    b.hs    .Lsvm_bad
+    sub     x3, x20, x2
+    cmp     x3, #74
+    b.ne    .Lsvm_bad
+    adrp    x0, _g_k_meta@PAGE
+    add     x0, x0, _g_k_meta@PAGEOFF
+    mov     x1, #32
+    mov     x3, x2
+    mov     x2, x19
+    adrp    x4, _g_meta_mac_val@PAGE
+    add     x4, x4, _g_meta_mac_val@PAGEOFF
+    bl      _hmac_verify
+    cmp     x0, #1
+    b.ne    .Lsvm_bad
+    mov     x0, #0
+    b       .Lsvm_ret
 
 .Lsvm_bad:
-    mov x0, #-1
+    mov     x0, #-1
 
 .Lsvm_ret:
-    ldp x19, x20, [sp], #32
-    ldp x29, x30, [sp], #16
+    ldp     x19, x20, [sp], #32
+    ldp     x29, x30, [sp], #16
     ret
 
 // 根据版本状态重新计算每个秘密的活跃版本号。
 // 加载存储后版本状态来自文本解析，归一化步骤保证默认读取逻辑能够找到唯一活跃版本。
-.globl _state_normalize
+.globl  _state_normalize
 .p2align 2
 _state_normalize:
-    stp x29, x30, [sp, #-16]!
-    stp x19, x20, [sp, #-64]!
-    stp x21, x22, [sp, #16]
-    stp x23, x24, [sp, #32]
-    mov x19, #0
+    stp     x29, x30, [sp, #-16]!
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+
+    mov     x19, #0
 
 .Lsn_sec_loop:
-    cmp x19, #MAX_SECRETS
-    b.hs .Lsn_done
-    mov x0, x19
-    bl _secret_ptr
-    mov x20, x0
-    ldr w1, [x20, SEC_USED]
-    cbz w1, .Lsn_sec_next
-    str wzr, [x20, SEC_ACTIVE]
-    mov x21, #1
+    cmp     x19, #MAX_SECRETS
+    b.hs    .Lsn_done
+    mov     x0, x19
+    bl      _secret_ptr
+    mov     x20, x0
+    ldr     w1, [x20, SEC_USED]
+    cbz     w1, .Lsn_sec_next
+    str     wzr, [x20, SEC_ACTIVE]
+    mov     x21, #1
 
 .Lsn_ver_loop:
-    ldr w0, [x20, SEC_VCOUNT]
-    cmp w21, w0
-    b.hi .Lsn_sec_next
-    mov x0, x19
-    mov x1, x21
-    bl _version_ptr
-    mov x22, x0
-    ldr w0, [x22, V_STATE]
-    cmp w0, #ST_ACTIVE
-    b.ne .Lsn_ver_next
-    str w21, [x20, SEC_ACTIVE]
+    ldr     w0, [x20, SEC_VCOUNT]
+    cmp     w21, w0
+    b.hi    .Lsn_sec_next
+    mov     x0, x19
+    mov     x1, x21
+    bl      _version_ptr
+    mov     x22, x0
+    ldr     w0, [x22, V_STATE]
+    cmp     w0, #ST_ACTIVE
+    b.ne    .Lsn_ver_next
+    str     w21, [x20, SEC_ACTIVE]
 
 .Lsn_ver_next:
-    add x21, x21, #1
-    b .Lsn_ver_loop
+    add     x21, x21, #1
+    b       .Lsn_ver_loop
 
 .Lsn_sec_next:
-    add x19, x19, #1
-    b .Lsn_sec_loop
+    add     x19, x19, #1
+    b       .Lsn_sec_loop
 
 .Lsn_done:
-    ldp x23, x24, [sp, #32]
-    ldp x21, x22, [sp, #16]
-    ldp x19, x20, [sp], #64
-    ldp x29, x30, [sp], #16
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ldp     x29, x30, [sp], #16
     ret
 
 // 以只读方式打开 store.nezha 并通过 lseek 与 mmap 映射到内存。
 // 成功时返回映射指针与文件大小，失败时返回负 errno，供服务启动阶段解析与校验。
-.globl _store_map_file
+.globl  _store_map_file
 .p2align 2
 _store_map_file:
-    stp x29, x30, [sp, #-16]!
-    stp x19, x20, [sp, #-48]!
-    stp x21, x22, [sp, #16]
-    adrp x0, _g_store_path@PAGE
-    add x0, x0, _g_store_path@PAGEOFF
-    mov x1, #O_RDONLY
-    mov x2, #0
-    SYS SYS_open
-    cmp x0, #0
-    b.lt .Lsmf_ret
-    mov x19, x0
-    mov x0, x19
-    mov x1, #0
-    mov x2, #2
-    SYS SYS_lseek
-    cmp x0, #0
-    b.le .Lsmf_bad
-    mov x20, x0
-    mov x0, #0
-    mov x1, x20
-    mov x2, #PROT_READ
-    mov x3, #MAP_PRIVATE
-    mov x4, x19
-    mov x5, #0
-    SYS SYS_mmap
-    cmp x0, #0
-    b.lt .Lsmf_bad
-    mov x21, x0
-    mov x0, x19
-    SYS SYS_close
-    mov x0, x21
-    mov x1, x20
-    b .Lsmf_ret
+    stp     x29, x30, [sp, #-16]!
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+
+    adrp    x0, _g_store_path@PAGE
+    add     x0, x0, _g_store_path@PAGEOFF
+    mov     x1, #O_RDONLY
+    mov     x2, #0
+    SYS     SYS_open
+    cmp     x0, #0
+    b.lt    .Lsmf_ret
+    mov     x19, x0
+    mov     x0, x19
+    mov     x1, #0
+    mov     x2, #2
+    SYS     SYS_lseek
+    cmp     x0, #0
+    b.le    .Lsmf_bad
+    mov     x20, x0
+    mov     x0, #0
+    mov     x1, x20
+    mov     x2, #PROT_READ
+    mov     x3, #MAP_PRIVATE
+    mov     x4, x19
+    mov     x5, #0
+    SYS     SYS_mmap
+    cmp     x0, #0
+    b.lt    .Lsmf_bad
+    mov     x21, x0
+    mov     x0, x19
+    SYS     SYS_close
+    mov     x0, x21
+    mov     x1, x20
+    b       .Lsmf_ret
 
 .Lsmf_bad:
-    mov x20, x0
-    mov x0, x19
-    SYS SYS_close
-    mov x0, x20
+    mov     x20, x0
+    mov     x0, x19
+    SYS     SYS_close
+    mov     x0, x20
 
 .Lsmf_ret:
-    ldp x21, x22, [sp, #16]
-    ldp x19, x20, [sp], #48
-    ldp x29, x30, [sp], #16
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ldp     x29, x30, [sp], #16
     ret
 
 // 存储头部与记录类型解析使用的键名字符串。
 // 用于识别 format、vault、kdf、salt、secret.、cap. 与 meta.mac 等行前缀。
 
 .section __TEXT,__const
+.p2align 3
 
-s_p_format:    .ascii "format"
-s_p_vault:     .ascii "vault"
-s_p_kdf:       .ascii "kdf"
-s_p_iter:      .ascii "iter"
-s_p_salt:      .ascii "salt"
-s_p_verifier:  .ascii "verifier"
-s_p_masterfp:  .ascii "master_fp"
-s_p_pepnonce:  .ascii "pepper_nonce"
-s_p_pepct:     .ascii "pepper_ct"
-s_p_peptag:    .ascii "pepper_tag"
-s_p_metamac:   .ascii "meta.mac"
-s_p_secret:    .ascii "secret."
-s_p_cap:       .ascii "cap."
-s_hdr_kdfval:  .ascii "pbkdf2-hmac-sm3"
+s_p_format:   .ascii "format"
+s_p_vault:    .ascii "vault"
+s_p_kdf:      .ascii "kdf"
+s_p_iter:     .ascii "iter"
+s_p_salt:     .ascii "salt"
+s_p_verifier: .ascii "verifier"
+s_p_masterfp: .ascii "master_fp"
+s_p_pepnonce: .ascii "pepper_nonce"
+s_p_pepct:    .ascii "pepper_ct"
+s_p_peptag:   .ascii "pepper_tag"
+s_p_metamac:  .ascii "meta.mac"
+s_p_secret:   .ascii "secret."
+s_p_cap:      .ascii "cap."
+s_hdr_kdfval: .ascii "pbkdf2-hmac-sm3"

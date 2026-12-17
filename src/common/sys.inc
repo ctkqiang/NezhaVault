@@ -7,10 +7,10 @@
 // 返回成功时保持 x0 原值，失败时按 Darwin ABI 读取进位标志并把正 errno 取负写入 x0。
 
 .macro SYS n
-    mov x16, #\n
-    svc #0x80
-    b.cc 1f
-    neg x0, x0
+    mov     x16, #\n
+    svc     #0x80
+    b.cc    1f
+    neg     x0, x0
 1:
 .endm
 
