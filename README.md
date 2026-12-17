@@ -3,6 +3,11 @@
 > 自托管、零 GUI 的秘密仓库引擎：AArch64 汇编核心，直接使用原始二进制帧通信。
 
 <p align="center">
+  <a href="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml"><img src="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://gitlab.com/ctkqiang/NezhaVault/-/pipelines"><img src="https://gitlab.com/ctkqiang/NezhaVault/badges/main/pipeline.svg" alt="GitLab CI"></a>
+</p>
+
+<p align="center">
   <code>AArch64 汇编</code> · <code>Darwin syscall</code> · <code>SM3</code> · <code>AES-256-GCM</code> · <code>Unix Socket</code> · <code>零 SDK</code>
 </p>
 
@@ -31,6 +36,7 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 ```sh
 make build      # 构建 build/nezha-vault
 make check      # 运行自检与原始套接字集成测试
+make docs-check # 检查中文文档存在性与相对链接
 make go-tool    # 可选：构建 Go 原始帧调用工具到 build/nezha-admin
 make help       # 列出构建与检查目标
 ```
@@ -41,6 +47,18 @@ make help       # 列出构建与检查目标
 | --- | --- |
 | `VERBOSE=1` | 输出完整编译与链接命令，而不是简短标签 |
 | `NO_COLOR=1` | 关闭终端彩色输出 |
+
+## 持续集成
+
+仓库同时提供 GitHub Actions 与 GitLab CI，检查范围保持一致：
+
+| 平台 | 配置文件 | 运行环境 | 检查内容 |
+| --- | --- | --- | --- |
+| GitHub Actions | `.github/workflows/ci.yml` | `macos-26`（arm64）与 `ubuntu-latest` | 汇编核心构建、`selftest`、原始套接字集成测试、Go 工具检查与交叉编译、中文文档检查 |
+| GitLab CI | `.gitlab-ci.yml` | `saas-macos-medium-m1` + `macos-26-xcode-26` 与 Linux 容器 | 同上 |
+
+核心依赖 Darwin 系统调用与 ARMv8 AES 指令，因此两个平台的核心测试都在 arm64 macOS 运行器上执行；
+Go 调用工具与中文文档检查在 Linux 环境中完成。
 
 ## 快速开始
 
@@ -168,7 +186,10 @@ src/store/             model.s、linebuf.s、write.s、parse_fields.s、parse.s
 src/audit/log.s        审计记录追加、哈希链验证与读取辅助
 src/sys/               util.s、data.s、globals.s
 tests/test_vault.py    原始套接字集成测试与离线存储/审计检查
+tests/check_docs.py    中文文档存在性与相对链接检查
 tools/nezha-admin/     可选 Go 原始帧调用工具（非核心，不提供 SDK）
+.github/workflows/     GitHub Actions 持续集成配置
+.gitlab-ci.yml         GitLab CI 配置
 docs/                  架构、协议、状态机、密钥、审计与存储格式文档
 ```
 

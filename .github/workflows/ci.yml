@@ -1,0 +1,183 @@
+# GitHub Actions CI：在 macOS 26 arm64 上构建并测试 AArch64 汇编核心。
+#
+# 与 GitLab CI（.gitlab-ci.yml）保持同一套检查范围：
+#   - 汇编核心构建、内置密码学向量自检与原始套接字集成测试；
+#   - 可选 Go 原始帧调用工具的格式、静态检查与多目标交叉编译；
+#   - 中文 Markdown 文档存在性与相对链接检查。
+#
+# 核心依赖 Darwin 系统调用与 ARMv8 AES 指令，因此核心作业固定使用
+# GitHub-hosted macos-26（arm64）运行器，不使用 Linux 或 x64 模拟。
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # Go 调用工具不依赖 cgo；统一关闭 cgo 以保持跨平台交叉编译行为一致。
+  # GOFLAGS 固定模块模式，避免 CI 因隐式模块下载开关产生差异。
+  CGO_ENABLED: "0"
+  GOFLAGS: "-mod=mod"
+
+jobs:
+  vault:
+    name: vault (macos-26 arm64)
+    runs-on: macos-26
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # 可选 Go 调用工具没有第三方依赖，也没有 go.sum；
+      # 关闭 setup-go 缓存，避免依赖文件缺失导致缓存步骤报告失败。
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/nezha-admin/go.mod
+          cache: false
+
+      - name: 环境诊断
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -a
+          sw_vers
+          clang --version
+          make --version
+          python3 --version
+          go version
+          if [ "$(uname -m)" != "arm64" ]; then
+            echo "::error::NezhaVault 汇编核心需要 arm64 运行器，当前架构为 $(uname -m)"
+            exit 1
+          fi
+
+      - name: 构建汇编核心
+        shell: bash
+        run: |
+          make clean
+          make VERBOSE=1 build
+
+      - name: 运行密码学自检
+        shell: bash
+        run: make selftest
+
+      - name: 运行原始套接字集成测试
+        shell: bash
+        run: |
+          set -o pipefail
+          make test 2>&1 | tee test-vault.log
+
+      - name: 构建可选 Go 调用工具
+        shell: bash
+        run: |
+          make go-tool
+          test -x build/nezha-vault
+          test -x build/nezha-admin
+          file build/nezha-vault build/nezha-admin
+          ls -lh build/
+
+      # 失败时把关键日志写入 Job Summary，打开 Actions 页面即可直接排障，
+      # 同时仍保留完整日志文件作为 artifact，便于下载后离线分析。
+      - name: 输出失败摘要
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### 失败日志摘要 (macos-26 arm64)"
+            echo '```text'
+            if [ -f test-vault.log ]; then
+              tail -n 160 test-vault.log
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 仅失败时上传测试日志；成功构建产物由 Release 工作流负责归档发布，
+      # 日常 CI 不保存体积较大的二进制，避免 artifact 配额被重复占用。
+      - name: 上传测试日志（失败时）
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vault-test-log-macos-26-arm64
+          path: test-vault.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  go-tool:
+    name: go-tool (lint + cross)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/nezha-admin
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # 可选 Go 调用工具固定跟随 go.mod 中声明的 Go 版本；
+      # 它不属于汇编核心，不需要在 macOS runner 上执行。
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/nezha-admin/go.mod
+          cache: false
+
+      - name: 环境诊断
+        shell: bash
+        run: |
+          go version
+          go env GOOS GOARCH CGO_ENABLED GOCACHE GOMODCACHE
+          cat go.mod
+
+      - name: gofmt
+        shell: bash
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "以下文件未格式化："
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build -trimpath ./...
+
+      - name: 交叉编译所有目标
+        shell: bash
+        run: |
+          set -e
+          for target in \
+            darwin/amd64 darwin/arm64 \
+            linux/amd64 linux/arm64 linux/arm \
+            windows/amd64 windows/arm64 \
+            android/arm64 \
+            freebsd/amd64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            echo "→ ${os}/${arch}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -o /dev/null .
+          done
+
+  docs:
+    name: docs check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 中文文档与链接检查
+        run: |
+          python3 --version
+          python3 tests/check_docs.py
