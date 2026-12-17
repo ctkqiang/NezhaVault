@@ -56,20 +56,16 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 ## 构建与常用命令
 
 ```sh
-make build      # 构建 build/nezha-vault（AArch64 汇编核心）
-make go-tool    # 可选：构建 Go 原始帧调用工具 build/nezha-admin
-make check      # 运行密码学自检与原始套接字集成测试
-make docs-check # 检查中文文档存在性与相对链接
-make help       # 列出全部构建目标
+make            # 构建 build/nezha-vault（如已安装 Go 则同时构建 build/nezha-admin）
+make vault      # 仅构建 build/nezha-vault（AArch64 汇编核心）
+make admin      # 仅构建 build/nezha-admin（可选 Go 调用工具）
+make test       # 运行密码学自检与原始套接字集成测试
+make check      # 运行全部测试与中文文档检查
+make clean      # 删除 build/ 目录
+make help       # 查看全部构建目标
 ```
 
-支持的 `make` 选项：
-
-| 选项 | 作用 |
-| --- | --- |
-| `VERBOSE=1` | 输出完整编译与链接命令，而不是简短标签 |
-| `NO_COLOR=1` | 关闭终端彩色输出 |
-| `MACOS_MIN=14.0` | 指定最低目标 macOS 版本（默认 `14.0`） |
+支持的 `make` 选项：`VERBOSE=1`（打印完整编译与链接命令）、`MACOS_MIN=14.0`（最低目标 macOS 版本）。
 
 ## 持续集成
 

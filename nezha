@@ -60,7 +60,7 @@ EOF
 
 ensure_vault_bin() {
     if [ ! -x "$VAULT_BIN" ]; then
-        make -C "$ROOT" build
+        make -C "$ROOT" vault
     fi
 }
 
@@ -70,7 +70,7 @@ ensure_admin_bin() {
             echo "错误：未找到 go，无法构建 nezha-admin（也可直接通过 Unix 套接字 $SOCK 发送 NZV1 帧）" >&2
             exit 1
         fi
-        make -C "$ROOT" go-tool
+        make -C "$ROOT" admin
     fi
 }
 
@@ -102,9 +102,6 @@ is_running() {
 
 cmd_build() {
     make -C "$ROOT" build
-    if command -v go >/dev/null 2>&1; then
-        make -C "$ROOT" go-tool
-    fi
 }
 
 cmd_init() {
