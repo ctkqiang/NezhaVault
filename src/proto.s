@@ -1,12 +1,14 @@
 // TLV 编解码、请求字段解析、审计主体构造、操作码权限表与能力鉴权模块。
 // 该模块负责把二进制请求体还原为结构化请求字段，构建响应 TLV，并完成 HMAC-SM3 认证、过期检查与重放检测。
+
 .include "nezha.inc"
 
 .section __TEXT,__text
 
-.globl _tlv_reset
 // 重置响应 TLV 缓冲区长度与溢出标记。
 // 每个请求开始时调用，确保新响应体从缓冲区起始位置写入并清除旧的溢出状态。
+.globl _tlv_reset
+.p2align 2
 _tlv_reset:
     adrp x0, _g_resp_len@PAGE
     add x0, x0, _g_resp_len@PAGEOFF
@@ -16,9 +18,10 @@ _tlv_reset:
     str wzr, [x0]
     ret
 
-.globl _tlv_put
 // 把标签、长度和值编码为一个 TLV 并追加到响应缓冲区。
 // 检查长度是否超出 16 位以及缓冲区是否超出最大帧长度，失败时设置全局溢出标记并返回 -1。
+.globl _tlv_put
+.p2align 2
 _tlv_put:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
@@ -55,21 +58,24 @@ _tlv_put:
     str x22, [x0]
     mov x0, #0
     b .Ltp_ret
+
 .Ltp_bad:
     adrp x0, _g_tlv_err@PAGE
     add x0, x0, _g_tlv_err@PAGEOFF
     mov w1, #1
     str w1, [x0]
     mov x0, #-1
+
 .Ltp_ret:
     ldp x21, x22, [sp, #16]
     ldp x19, x20, [sp], #48
     ldp x29, x30, [sp], #16
     ret
 
-.globl _tlv_put_u8
 // 把 1 字节值包装为 TLV 并追加到响应体。
 // 用于状态、能力类型、协议版本与审计字段等单字节标签。
+.globl _tlv_put_u8
+.p2align 2
 _tlv_put_u8:
     stp x29, x30, [sp, #-16]!
     sub sp, sp, #16
@@ -81,9 +87,10 @@ _tlv_put_u8:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _tlv_put_u16
 // 把 16 位值按大端编码后包装为 TLV。
 // 用于错误原因和审计原因等 16 位标签。
+.globl _tlv_put_u16
+.p2align 2
 _tlv_put_u16:
     stp x29, x30, [sp, #-16]!
     sub sp, sp, #16
@@ -96,9 +103,10 @@ _tlv_put_u16:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _tlv_put_u32
 // 把 32 位值按大端编码后包装为 TLV。
 // 用于版本号、权限位、计数和最大帧等标签。
+.globl _tlv_put_u32
+.p2align 2
 _tlv_put_u32:
     stp x29, x30, [sp, #-16]!
     sub sp, sp, #16
@@ -111,9 +119,10 @@ _tlv_put_u32:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _tlv_put_u64
 // 把 64 位值按大端编码后包装为 TLV。
 // 用于时间戳、能力有效期、审计序号和哈希请求号等标签。
+.globl _tlv_put_u64
+.p2align 2
 _tlv_put_u64:
     stp x29, x30, [sp, #-16]!
     sub sp, sp, #16
@@ -126,9 +135,10 @@ _tlv_put_u64:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _tlv_open_record
 // 在响应缓冲区中预留 4 字节嵌套 TLV 头部并返回其偏移。
 // 后续写入的子 TLV 构成长度由关闭函数回填，用于检查和审计记录等复合响应项。
+.globl _tlv_open_record
+.p2align 2
 _tlv_open_record:
     adrp x1, _g_resp_len@PAGE
     add x1, x1, _g_resp_len@PAGEOFF
@@ -141,13 +151,15 @@ _tlv_open_record:
     str wzr, [x3, x0]
     str x2, [x1]
     ret
+
 .Ltor_bad:
     mov x0, #-1
     ret
 
-.globl _tlv_close_record
 // 根据之前记录的偏移计算嵌套记录长度并写入 RECORD 标签与长度字段。
 // 长度超出 16 位限制时返回 -1。
+.globl _tlv_close_record
+.p2align 2
 _tlv_close_record:
     adrp x1, _g_resp_len@PAGE
     add x1, x1, _g_resp_len@PAGEOFF
@@ -167,13 +179,15 @@ _tlv_close_record:
     strh w4, [x3, #2]
     mov x0, #0
     ret
+
 .Ltcr_bad:
     mov x0, #-1
     ret
 
-.globl _parse_tlvs
 // 把请求 TLV 字节流解析到请求暂存结构。
 // 函数校验剩余长度、拒绝重复已知标签、跳过未知标签，并分别验证名称、值、版本、开发者标识、权限、过期时间、前缀、能力编号、审计序号与计数字段。
+.globl _parse_tlvs
+.p2align 2
 _parse_tlvs:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-80]!
@@ -186,6 +200,7 @@ _parse_tlvs:
     mov x0, x21
     mov x1, #R_SIZE
     bl _secure_zero
+
 .Lptl_loop:
     cbz x20, .Lptl_ok
     cmp x20, #4
@@ -216,6 +231,7 @@ _parse_tlvs:
     str x22, [x21, R_NAME]
     str x23, [x21, R_NAME_LEN]
     b .Lptl_loop
+
 .Lptl_t_value:
     cmp x24, #TAG_VALUE
     b.ne .Lptl_t_version
@@ -228,6 +244,7 @@ _parse_tlvs:
     str x22, [x21, R_VALUE]
     str x23, [x21, R_VALUE_LEN]
     b .Lptl_loop
+
 .Lptl_t_version:
     cmp x24, #TAG_VERSION
     b.ne .Lptl_t_dev
@@ -241,6 +258,7 @@ _parse_tlvs:
     mov w0, #1
     str w0, [x21, R_VERSION_PRESENT]
     b .Lptl_loop
+
 .Lptl_t_dev:
     cmp x24, #TAG_DEV_ID
     b.ne .Lptl_t_scopes
@@ -255,6 +273,7 @@ _parse_tlvs:
     str x22, [x21, R_DEV]
     str x23, [x21, R_DEV_LEN]
     b .Lptl_loop
+
 .Lptl_t_scopes:
     cmp x24, #TAG_SCOPES
     b.ne .Lptl_t_expires
@@ -268,6 +287,7 @@ _parse_tlvs:
     mov w0, #1
     str w0, [x21, R_SCOPES_PRESENT]
     b .Lptl_loop
+
 .Lptl_t_expires:
     cmp x24, #TAG_EXPIRES
     b.ne .Lptl_t_prefix
@@ -281,6 +301,7 @@ _parse_tlvs:
     mov w0, #1
     str w0, [x21, R_EXPIRES_PRESENT]
     b .Lptl_loop
+
 .Lptl_t_prefix:
     cmp x24, #TAG_NAME_PREFIX
     b.ne .Lptl_t_capid
@@ -295,12 +316,14 @@ _parse_tlvs:
     mov x3, #MAX_PREFIX
     bl _valid_ident
     cbz x0, .Lptl_bad
+
 .Lptl_prefix_ok:
     str x22, [x21, R_PREFIX]
     str x23, [x21, R_PREFIX_LEN]
     mov w0, #1
     str w0, [x21, R_PREFIX_PRESENT]
     b .Lptl_loop
+
 .Lptl_t_capid:
     cmp x24, #TAG_CAP_ID
     b.ne .Lptl_t_afrom
@@ -313,6 +336,7 @@ _parse_tlvs:
     str x22, [x21, R_CAPID]
     str x23, [x21, R_CAPID_LEN]
     b .Lptl_loop
+
 .Lptl_t_afrom:
     cmp x24, #TAG_AUDIT_SEQ
     b.ne .Lptl_t_count
@@ -326,6 +350,7 @@ _parse_tlvs:
     mov w0, #1
     str w0, [x21, R_AUDIT_FROM_PRES]
     b .Lptl_loop
+
 .Lptl_t_count:
     cmp x24, #TAG_COUNT
     b.ne .Lptl_loop
@@ -339,11 +364,14 @@ _parse_tlvs:
     mov w0, #1
     str w0, [x21, R_COUNT_PRES]
     b .Lptl_loop
+
 .Lptl_ok:
     mov x0, #0
     b .Lptl_ret
+
 .Lptl_bad:
     mov x0, #E_INVALID_ARG
+
 .Lptl_ret:
     ldp x25, x26, [sp, #48]
     ldp x23, x24, [sp, #32]
@@ -352,9 +380,10 @@ _parse_tlvs:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _build_who
 // 根据认证块构造审计主体字符串。
 // 认证类型 0 输出 anon，管理员输出 admin:<principal>，开发者输出 dev:<principal>:<key_id>；空或畸形认证块输出 anon 并返回错误标记。
+.globl _build_who
+.p2align 2
 _build_who:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -390,6 +419,7 @@ _build_who:
     cmp w21, #2
     b.eq .Lbw_dev
     b .Lbw_anon_bad
+
 .Lbw_admin:
     mov x0, x23
     adrp x1, s_w_admin@PAGE
@@ -406,6 +436,7 @@ _build_who:
     str x23, [x0]
     mov x0, #0
     b .Lbw_ret
+
 .Lbw_dev:
     mov x0, x23
     adrp x1, s_w_dev@PAGE
@@ -433,11 +464,14 @@ _build_who:
     str x23, [x0]
     mov x0, #0
     b .Lbw_ret
+
 .Lbw_anon_bad:
     mov x24, #-1
     b .Lbw_anon_copy
+
 .Lbw_anon:
     mov x24, #0
+
 .Lbw_anon_copy:
     adrp x23, _g_who@PAGE
     add x23, x23, _g_who@PAGEOFF
@@ -451,6 +485,7 @@ _build_who:
     mov x1, #4
     str x1, [x0]
     mov x0, x24
+
 .Lbw_ret:
     ldp x23, x24, [sp, #32]
     ldp x21, x22, [sp, #16]
@@ -458,9 +493,10 @@ _build_who:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _op_required_scope
 // 把操作码映射为执行该操作所需的能力权限位。
 // 未知操作码返回 0，由请求调度器转换为不支持操作错误。
+.globl _op_required_scope
+.p2align 2
 _op_required_scope:
     cmp w0, #OP_SECRET_PUT
     b.ne 1f
@@ -533,9 +569,10 @@ _op_required_scope:
 17: mov w0, #0
     ret
 
-.globl _auth_verify
 // 验证请求认证块并设置当前已认证能力索引。
 // 流程包括认证块结构检查、能力查找、类型与主体匹配、吊销和过期判断、时间戳窗口、使用 K_wrap 解包能力密钥并校验指纹、HMAC-SM3 规范请求摘要验证以及随机数重放缓存检查。
+.globl _auth_verify
+.p2align 2
 _auth_verify:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-80]!
@@ -563,6 +600,7 @@ _auth_verify:
     b.eq .Lav_type_ok
     cmp w0, #2
     b.ne .Lav_exit
+
 .Lav_type_ok:
     add x0, x19, #A_PLEN
     bl _be16_load
@@ -594,9 +632,11 @@ _auth_verify:
     cmp w0, #CAP_KIND_ADMIN
     b.ne .Lav_exit
     b .Lav_kind_ok
+
 .Lav_kind_dev:
     cmp w0, #CAP_KIND_DEV
     b.ne .Lav_exit
+
 .Lav_kind_ok:
     add x0, x19, CAP_DEV
     bl _strlen
@@ -613,6 +653,7 @@ _auth_verify:
     b.ne .Lav_st_ok
     mov x26, #E_CAP_REVOKED
     b .Lav_exit
+
 .Lav_st_ok:
     bl _now_sec
     str x0, [sp, #512]
@@ -622,6 +663,7 @@ _auth_verify:
     b.ls .Lav_exp_ok
     mov x26, #E_EXPIRED
     b .Lav_exit
+
 .Lav_exp_ok:
     ldr x0, [sp, #480]
     add x0, x0, #RH_TS
@@ -632,11 +674,13 @@ _auth_verify:
     cmp x3, #0
     b.ge .Lav_ts_abs
     neg x3, x3
+
 .Lav_ts_abs:
     cmp x3, #300
     b.ls .Lav_ts_ok
     mov x26, #E_EXPIRED
     b .Lav_exit
+
 .Lav_ts_ok:
     add x0, sp, #0
     add x1, x19, #CAP_ID
@@ -714,6 +758,7 @@ _auth_verify:
     cbz x0, .Lav_fail_zero
 
     mov x28, #0
+
 // 扫描进程内重放缓存，检查当前能力编号与请求随机数是否已出现过。
 // 未命中时写入环形缓存槽并推进索引，命中则返回 E_REPLAY 拒绝重放请求。
 .Lav_replay_loop:
@@ -734,9 +779,11 @@ _auth_verify:
     mov x2, #16
     bl _ct_equal
     cbnz x0, .Lav_replay_hit
+
 .Lav_replay_next:
     add x28, x28, #1
     b .Lav_replay_loop
+
 .Lav_replay_add:
     adrp x0, _g_replay_idx@PAGE
     add x0, x0, _g_replay_idx@PAGEOFF
@@ -762,11 +809,14 @@ _auth_verify:
     str w20, [x0]
     mov x26, #0
     b .Lav_exit
+
 .Lav_replay_hit:
     mov x26, #E_REPLAY
     b .Lav_exit
+
 .Lav_fail_zero:
     mov x26, #E_AUTH
+
 .Lav_exit:
     mov x0, sp
     mov x1, #528
@@ -782,6 +832,7 @@ _auth_verify:
     ret
 
 .section __TEXT,__const
+
 s_w_admin: .ascii "admin:"
 s_w_dev:   .ascii "dev:"
 s_w_anon:  .ascii "anon"

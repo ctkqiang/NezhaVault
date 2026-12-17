@@ -1,12 +1,14 @@
 // Unix 域套接字服务端与单进程 poll 事件循环模块。
 // 该模块负责监听套接字初始化、连接槽管理、变长请求帧累积、请求分派以及响应写回与缓冲区清零。
+
 .include "nezha.inc"
 
 .section __TEXT,__text
 
-.globl _socket_setup
 // 初始化 AF_UNIX 流式套接字并开始监听。
 // 函数检查目标路径是否为旧套接字并安全删除，创建套接字、绑定路径、设置 0600 权限、监听并切换为非阻塞模式，最后输出监听路径提示。
+.globl _socket_setup
+.p2align 2
 _socket_setup:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -29,6 +31,7 @@ _socket_setup:
     adrp x0, _g_socket_path@PAGE
     add x0, x0, _g_socket_path@PAGEOFF
     SYS SYS_unlink
+
 .Lss_no_existing:
     adrp x0, _g_socket_path@PAGE
     add x0, x0, _g_socket_path@PAGEOFF
@@ -96,14 +99,18 @@ _socket_setup:
     bl _line_emit
     mov x0, #0
     b .Lss_ret
+
 .Lss_close_fail:
     mov x0, x20
     SYS SYS_close
+
 .Lss_fail:
     mov x0, #-1
     b .Lss_ret
+
 .Lss_bad_file:
     mov x0, #-1
+
 .Lss_ret:
     add sp, sp, #320
     ldp x23, x24, [sp, #32]
@@ -122,6 +129,7 @@ _conn_close:
     cmp w0, #0
     b.lt .Lcc_zero
     SYS SYS_close
+
 .Lcc_zero:
     mov x0, x19
     mov x1, #CONN_STRIDE
@@ -186,12 +194,14 @@ _conn_try_process:
     bl _memmove
     str x26, [x19, C_RACC]
     b .Lctp_ret
+
 .Lctp_no_left:
     mov x0, x22
     mov x1, x21
     bl _secure_zero
     str xzr, [x19, C_RACC]
     b .Lctp_ret
+
 // 遇到非法魔数、协议版本或长度字段时仍调用请求调度器生成协议错误响应。
 // 随后清零当前读取缓冲并设置关闭连接标志，避免继续解析不可信字节流。
 .Lctp_bad_hdr:
@@ -204,6 +214,7 @@ _conn_try_process:
     ldr w0, [x19, C_FLAGS]
     orr w0, w0, #C_FLAG_CLOSE
     str w0, [x19, C_FLAGS]
+
 .Lctp_ret:
     ldp x25, x26, [sp, #48]
     ldp x23, x24, [sp, #32]
@@ -222,6 +233,7 @@ _accept_clients:
     sub sp, sp, #16
     mov w0, #1
     str w0, [sp]
+
 .Lac_loop:
     adrp x0, _g_listen_fd@PAGE
     add x0, x0, _g_listen_fd@PAGEOFF
@@ -243,6 +255,7 @@ _accept_clients:
     mov x2, #O_NONBLOCK
     SYS SYS_fcntl
     mov x20, #0
+
 .Lac_find:
     cmp x20, #MAX_CONNS
     b.hs .Lac_full
@@ -255,6 +268,7 @@ _accept_clients:
     cbz w0, .Lac_found
     add x20, x20, #1
     b .Lac_find
+
 .Lac_found:
     mov x0, x21
     mov x1, #CONN_STRIDE
@@ -263,10 +277,12 @@ _accept_clients:
     mov w0, #C_READ
     str w0, [x21, C_STATE]
     b .Lac_loop
+
 .Lac_full:
     mov x0, x19
     SYS SYS_close
     b .Lac_loop
+
 .Lac_done:
     add sp, sp, #16
     ldp x23, x24, [sp, #32]
@@ -275,9 +291,10 @@ _accept_clients:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _serve_loop
 // 主事件循环：根据连接状态重建 poll 集合，处理读写事件并维护服务生命周期。
 // 每轮先处理已有连接的读写事件，再处理监听套接字的接入事件，避免新连接打乱本轮 poll 索引映射。
+.globl _serve_loop
+.p2align 2
 _serve_loop:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-96]!
@@ -286,6 +303,7 @@ _serve_loop:
     stp x25, x26, [sp, #48]
     stp x27, x28, [sp, #64]
     mov x24, #0
+
 .Lsl_loop:
 
     adrp x25, _g_pollfds@PAGE
@@ -299,6 +317,7 @@ _serve_loop:
     strh wzr, [x25, #6]
     mov x22, #1
     mov x20, #0
+
 // 根据连接槽当前状态构造 pollfd 数组。
 // 监听套接字固定监听 POLLIN，读取态连接监听 POLLIN，写入态连接监听 POLLOUT。
 .Lsl_build:
@@ -319,15 +338,19 @@ _serve_loop:
     b.ne .Lsl_build_write
     mov w2, #POLLIN
     b .Lsl_build_ev
+
 .Lsl_build_write:
     mov w2, #POLLOUT
+
 .Lsl_build_ev:
     strh w2, [x1, #4]
     strh wzr, [x1, #6]
     add x22, x22, #1
+
 .Lsl_build_next:
     add x20, x20, #1
     b .Lsl_build
+
 // 调用 poll 等待任一文件描述符就绪，超时设置为无限等待。
 // 被信号中断时返回 EINTR，循环重新构造 poll 集合并继续运行。
 .Lsl_poll:
@@ -337,9 +360,11 @@ _serve_loop:
     SYS SYS_poll
     cmp x0, #0
     b.lt .Lsl_poll_err
+
 .Lsl_clients:
     mov x21, #1
     mov x20, #0
+
 .Lsl_conn_loop:
     cmp x20, #MAX_CONNS
     b.hs .Lsl_after_conns
@@ -381,6 +406,7 @@ _serve_loop:
     cmp x0, #-EINTR
     b.eq .Lsl_conn_next
     b .Lsl_conn_close
+
 .Lsl_read_ok:
     add x27, x27, x0
     str x27, [x19, C_RACC]
@@ -388,6 +414,7 @@ _serve_loop:
     mov x1, x20
     bl _conn_try_process
     b .Lsl_conn_next
+
 // 处理已就绪连接的响应写事件。
 // 把写缓冲区中尚未发送的字节写入套接字，遇到 EAGAIN 或 EINTR 暂时跳过，其他错误则关闭连接。
 .Lsl_conn_write:
@@ -411,12 +438,14 @@ _serve_loop:
     cmp x0, #-EINTR
     b.eq .Lsl_conn_next
     b .Lsl_conn_close
+
 .Lsl_write_ok:
     add x28, x28, x0
     str x28, [x19, C_WSENT]
     ldr x27, [x19, C_WLEN]
     cmp x28, x27
     b.lo .Lsl_conn_next
+
 // 响应写完后安全清零写缓冲区并根据连接标志决定关闭、停止服务或恢复读取。
 // 恢复读取前还会尝试处理此前流水线留在读缓冲中的下一帧数据。
 .Lsl_write_done:
@@ -437,12 +466,15 @@ _serve_loop:
     mov x1, x20
     bl _conn_try_process
     b .Lsl_conn_next
+
 .Lsl_conn_close:
     mov x0, x19
     bl _conn_close
+
 .Lsl_conn_next:
     add x20, x20, #1
     b .Lsl_conn_loop
+
 .Lsl_after_conns:
     ldrh w0, [x25, #6]
     mov w2, #(POLLIN|POLLERR|POLLHUP)
@@ -450,13 +482,16 @@ _serve_loop:
     cbz w1, .Lsl_loop
     bl _accept_clients
     b .Lsl_loop
+
 .Lsl_stop:
     mov x0, x19
     bl _conn_close
     b .Lsl_done
+
 .Lsl_poll_err:
     cmp x0, #-EINTR
     b.eq .Lsl_loop
+
 .Lsl_done:
     ldp x27, x28, [sp, #64]
     ldp x25, x26, [sp, #48]
@@ -467,4 +502,5 @@ _serve_loop:
     ret
 
 .section __TEXT,__const
+
 s_listening: .ascii "listening="

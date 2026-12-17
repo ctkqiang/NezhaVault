@@ -1,12 +1,14 @@
 // 命令行入口、初始化、密钥派生、解锁、服务启动与自检模块。
 // 该模块把底层密码、存储、审计和网络模块串联成独立可执行程序，并负责口令输入、密钥清零与进程退出码管理。
+
 .include "nezha.inc"
 
 .section __TEXT,__text
 
-.globl _start
 // 进程入口：保存 argc 与 argv，调用主函数并根据返回值执行 exit 系统调用。
 // 主函数返回的退出码直接作为进程退出状态。
+.globl _start
+.p2align 2
 _start:
     mov x19, x0
     mov x20, x1
@@ -14,9 +16,10 @@ _start:
     mov w0, w0
     SYS SYS_exit
 
-.globl _write_fd
 // 写入辅助函数的跳转入口。
 // 该标签直接跳转到带重试与部分写处理的 write_all 实现。
+.globl _write_fd
+.p2align 2
 _write_fd:
     b _write_all
 
@@ -54,6 +57,7 @@ _print2:
 // 逐字节比较直到出现差异或到达结尾，相等返回 0，否则返回字节差值。
 _strcmp_z:
     mov x2, x0
+
 .Lsc_loop:
     ldrb w3, [x2], #1
     ldrb w4, [x1], #1
@@ -62,6 +66,7 @@ _strcmp_z:
     cbnz w3, .Lsc_loop
     mov x0, #0
     ret
+
 .Lsc_diff:
     sub w0, w3, w4
     ret
@@ -97,17 +102,20 @@ _copy_path:
     strb wzr, [x0]
     mov x0, #0
     b .Lcp_ret
+
 .Lcp_bad:
     mov x0, #-1
+
 .Lcp_ret:
     ldp x21, x22, [sp, #16]
     ldp x19, x20, [sp], #48
     ldp x29, x30, [sp], #16
     ret
 
-.globl _fatal_exit
 // 致命错误退出函数：先清零全部密钥材料，再以给定错误码终止进程。
 // 审计失败或提交失败等不可继续状态通过该函数执行停机保护。
+.globl _fatal_exit
+.p2align 2
 _fatal_exit:
     stp x29, x30, [sp, #-16]!
     mov x19, x0
@@ -115,9 +123,10 @@ _fatal_exit:
     mov w0, w19
     SYS SYS_exit
 
-.globl _zero_key_material
 // 安全清零全部会话密钥与口令相关材料。
 // 覆盖口令派生密钥、主密钥、包裹密钥、审计密钥、元数据密钥、pepper 明文与密文以及口令缓冲区。
+.globl _zero_key_material
+.p2align 2
 _zero_key_material:
     stp x29, x30, [sp, #-16]!
     adrp x0, _g_k_pw@PAGE
@@ -358,6 +367,7 @@ _read_passphrase:
     str x0, [x1]
     mov x0, #0
     b .Lrp_ret
+
 .Lrp_tty:
     adrp x0, s_prompt_pw@PAGE
     add x0, x0, s_prompt_pw@PAGEOFF
@@ -395,22 +405,27 @@ _read_passphrase:
     add x1, x1, _g_passphrase@PAGEOFF
     bl _ct_equal
     cbnz x0, .Lrp_confirm_ok
+
 .Lrp_confirm_fail:
     mov x0, sp
     mov x1, #128
     bl _secure_zero
     add sp, sp, #128
     b .Lrp_fail
+
 .Lrp_confirm_ok:
     mov x0, sp
     mov x1, #128
     bl _secure_zero
     add sp, sp, #128
+
 .Lrp_ok:
     mov x0, #0
     b .Lrp_ret
+
 .Lrp_fail:
     mov x0, #-1
+
 .Lrp_ret:
     ldp x21, x22, [sp, #16]
     ldp x19, x20, [sp], #48
@@ -443,6 +458,7 @@ _cmd_init:
     bl _print2
     mov x0, #2
     b .Linit_ret
+
 .Linit_no_store:
     bl _build_store_paths
     adrp x0, _g_audit_path@PAGE
@@ -461,6 +477,7 @@ _cmd_init:
     bl _print2
     mov x0, #2
     b .Linit_ret
+
 .Linit_no_audit:
     mov w0, #1
     bl _read_passphrase
@@ -471,6 +488,7 @@ _cmd_init:
     bl _print2
     mov x0, #2
     b .Linit_ret
+
 .Linit_pw_ok:
     adrp x0, _g_salt@PAGE
     add x0, x0, _g_salt@PAGEOFF
@@ -646,9 +664,11 @@ _cmd_init:
     bl _secure_zero
     mov x0, #0
     b .Linit_ret
+
 .Linit_fail:
     bl _zero_key_material
     mov x0, #3
+
 .Linit_ret:
     add sp, sp, #64
     ldp x27, x28, [sp, #64]
@@ -685,6 +705,7 @@ _cmd_serve:
     bl _print2
     mov x0, #2
     b .Lserve_ret_munmap
+
 .Lserve_pw_ok:
     adrp x0, _g_passphrase@PAGE
     add x0, x0, _g_passphrase@PAGEOFF
@@ -724,6 +745,7 @@ _cmd_serve:
     bl _print2
     mov x0, #2
     b .Lserve_ret_munmap
+
 .Lserve_auth_ok:
     adrp x0, _g_k_pw@PAGE
     add x0, x0, _g_k_pw@PAGEOFF
@@ -787,6 +809,7 @@ _cmd_serve:
     cmp w0, #0
     b.lt .Lserve_no_listen_close
     SYS SYS_close
+
 .Lserve_no_listen_close:
     adrp x0, _g_socket_path@PAGE
     add x0, x0, _g_socket_path@PAGEOFF
@@ -797,14 +820,17 @@ _cmd_serve:
     cmp w0, #0
     b.lt .Lserve_no_audit_close
     SYS SYS_close
+
 .Lserve_no_audit_close:
     bl _zero_key_material
     mov x0, #0
     b .Lserve_ret
+
 .Lserve_fail_auth:
     bl _zero_key_material
     mov x0, #2
     b .Lserve_ret_munmap
+
 .Lserve_nostore:
     adrp x0, s_err_nostore@PAGE
     add x0, x0, s_err_nostore@PAGEOFF
@@ -812,6 +838,7 @@ _cmd_serve:
     bl _print2
     mov x0, #2
     b .Lserve_ret
+
 .Lserve_malformed:
     adrp x0, s_err_malformed@PAGE
     add x0, x0, s_err_malformed@PAGEOFF
@@ -819,6 +846,7 @@ _cmd_serve:
     bl _print2
     mov x0, #4
     b .Lserve_ret_munmap
+
 .Lserve_fail_integrity:
     adrp x0, s_err_integrity@PAGE
     add x0, x0, s_err_integrity@PAGEOFF
@@ -826,6 +854,7 @@ _cmd_serve:
     bl _print2
     mov x0, #4
     b .Lserve_ret_munmap
+
 .Lserve_fail_audit:
     adrp x0, s_err_audit@PAGE
     add x0, x0, s_err_audit@PAGEOFF
@@ -834,6 +863,7 @@ _cmd_serve:
     bl _zero_key_material
     mov x0, #5
     b .Lserve_ret
+
 .Lserve_fail_socket:
     adrp x0, s_err_socket@PAGE
     add x0, x0, s_err_socket@PAGEOFF
@@ -842,6 +872,7 @@ _cmd_serve:
     bl _zero_key_material
     mov x0, #6
     b .Lserve_ret
+
 .Lserve_ret_munmap:
     mov x21, x0
     bl _zero_key_material
@@ -849,6 +880,7 @@ _cmd_serve:
     mov x1, x20
     SYS SYS_munmap
     mov x0, x21
+
 .Lserve_ret:
     ldp x23, x24, [sp, #32]
     ldp x21, x22, [sp, #16]
@@ -909,21 +941,24 @@ _cmd_selftest:
     bl _print1
     mov x0, #0
     b .Lst_ret
+
 .Lst_fail:
     adrp x0, s_selftest_fail@PAGE
     add x0, x0, s_selftest_fail@PAGEOFF
     mov x1, #14
     bl _print1
     mov x0, #1
+
 .Lst_ret:
     add sp, sp, #256
     ldp x19, x20, [sp], #32
     ldp x29, x30, [sp], #16
     ret
 
-.globl _main
 // 命令行主函数。
 // 设置默认存储路径、套接字路径、仓库标识与迭代次数，解析 --store、--socket、--vault、--iterations 与 --passphrase-fd 选项，然后分派到 init、serve 或 selftest 子命令。
+.globl _main
+.p2align 2
 _main:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-80]!
@@ -954,6 +989,7 @@ _main:
     mov x1, #7
     str x1, [x0]
     mov x21, #2
+
 .Lmain_opt_loop:
     cmp x21, x19
     b.hs .Lmain_dispatch
@@ -973,6 +1009,7 @@ _main:
     bl _copy_path
     cbnz x0, .Lmain_usage
     b .Lmain_opt_next
+
 .Lmain_opt_socket:
     mov x0, x22
     adrp x1, s_opt_socket@PAGE
@@ -989,6 +1026,7 @@ _main:
     bl _copy_path
     cbnz x0, .Lmain_usage
     b .Lmain_opt_next
+
 .Lmain_opt_vault:
     mov x0, x22
     adrp x1, s_opt_vault@PAGE
@@ -1025,6 +1063,7 @@ _main:
     add x0, x0, _g_vault_id_len@PAGEOFF
     str x24, [x0]
     b .Lmain_opt_next
+
 .Lmain_opt_iter:
     mov x0, x22
     adrp x1, s_opt_iter@PAGE
@@ -1054,6 +1093,7 @@ _main:
     add x0, x0, _g_iterations@PAGEOFF
     str w24, [x0]
     b .Lmain_opt_next
+
 .Lmain_opt_passfd:
     mov x0, x22
     adrp x1, s_opt_passfd@PAGE
@@ -1078,9 +1118,11 @@ _main:
     add x0, x0, _g_pass_fd@PAGEOFF
     str w24, [x0]
     b .Lmain_opt_next
+
 .Lmain_opt_next:
     add x21, x21, #1
     b .Lmain_opt_loop
+
 .Lmain_dispatch:
     ldr x22, [x20, #8]
     mov x0, x22
@@ -1099,21 +1141,26 @@ _main:
     bl _streq_arg
     cbnz x0, .Lmain_selftest
     b .Lmain_usage
+
 .Lmain_init:
     bl _cmd_init
     b .Lmain_ret
+
 .Lmain_serve:
     bl _cmd_serve
     b .Lmain_ret
+
 .Lmain_selftest:
     bl _cmd_selftest
     b .Lmain_ret
+
 .Lmain_usage:
     adrp x0, s_usage@PAGE
     add x0, x0, s_usage@PAGEOFF
     mov x1, #96
     bl _print2
     mov x0, #1
+
 .Lmain_ret:
     ldp x23, x24, [sp, #32]
     ldp x21, x22, [sp, #16]
@@ -1122,6 +1169,7 @@ _main:
     ret
 
 .section __TEXT,__const
+
 s_def_store:  .asciz "store.nezha"
 s_def_socket: .asciz "nezha.sock"
 s_def_vault:  .ascii "default"
