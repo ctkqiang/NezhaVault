@@ -1,12 +1,14 @@
 // 秘密与能力内存模型、行缓冲构造以及 store.nezha 文本序列化模块。
 // 该模块负责在固定容量数组中定位和分配记录，构造密码学 AAD，并把完整状态写入临时存储文件。
+
 .include "nezha.inc"
 
 .section __TEXT,__text
 
-.globl _secret_ptr
 // 根据秘密索引计算其在全局秘密数组中的起始地址。
 // 步长使用固定大跨距常量，便于直接通过索引偏移访问版本数组。
+.globl _secret_ptr
+.p2align 2
 _secret_ptr:
     ldr x1, =SEC_STRIDE
     mul x0, x0, x1
@@ -15,9 +17,10 @@ _secret_ptr:
     add x0, x1, x0
     ret
 
-.globl _version_ptr
 // 根据秘密索引与版本号定位具体版本结构指针。
 // 版本号从 1 开始，内部换算为数组中从 0 开始的第 version-1 个 8192 字节槽位。
+.globl _version_ptr
+.p2align 2
 _version_ptr:
     ldr x2, =SEC_STRIDE
     mul x0, x0, x2
@@ -30,9 +33,10 @@ _version_ptr:
     add x0, x0, x1
     ret
 
-.globl _cap_ptr
 // 根据能力索引计算能力记录地址。
 // 每个能力记录固定占用 256 字节，通过左移 8 位即可得到字节偏移。
+.globl _cap_ptr
+.p2align 2
 _cap_ptr:
     lsl x0, x0, #8
     adrp x1, _g_caps@PAGE
@@ -40,9 +44,10 @@ _cap_ptr:
     add x0, x1, x0
     ret
 
-.globl _find_secret
 // 线性扫描全部秘密槽，按名称长度与字节内容查找匹配项。
 // 找到时返回数组索引，未找到返回 -1，供读写与状态转换处理器统一复用。
+.globl _find_secret
+.p2align 2
 _find_secret:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
@@ -50,6 +55,7 @@ _find_secret:
     mov x19, x0
     mov x20, x1
     mov x21, #0
+
 .Lfs_loop:
     cmp x21, #MAX_SECRETS
     b.hs .Lfs_none
@@ -67,29 +73,35 @@ _find_secret:
     mov x2, x20
     bl _ct_equal
     cbnz x0, .Lfs_found
+
 .Lfs_next:
     add x21, x21, #1
     b .Lfs_loop
+
 .Lfs_found:
     mov x0, x21
     b .Lfs_ret
+
 .Lfs_none:
     mov x0, #-1
+
 .Lfs_ret:
     ldp x21, x22, [sp, #16]
     ldp x19, x20, [sp], #48
     ldp x29, x30, [sp], #16
     ret
 
-.globl _find_cap
 // 按 16 字节能力编号扫描已使用的能力记录并返回索引。
 // 比较使用常量时间字节比较，未找到时返回 -1。
+.globl _find_cap
+.p2align 2
 _find_cap:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
     stp x21, x22, [sp, #16]
     mov x19, x0
     mov x21, #0
+
 .Lfc_loop:
     cmp x21, #MAX_CAPS
     b.hs .Lfc_none
@@ -103,27 +115,33 @@ _find_cap:
     mov x2, #16
     bl _ct_equal
     cbnz x0, .Lfc_found
+
 .Lfc_next:
     add x21, x21, #1
     b .Lfc_loop
+
 .Lfc_found:
     mov x0, x21
     b .Lfc_ret
+
 .Lfc_none:
     mov x0, #-1
+
 .Lfc_ret:
     ldp x21, x22, [sp, #16]
     ldp x19, x20, [sp], #48
     ldp x29, x30, [sp], #16
     ret
 
-.globl _alloc_secret
 // 寻找第一个未使用的秘密槽并将其标记为已使用。
 // 没有空槽时返回 -1，调用者据此返回容量上限错误。
+.globl _alloc_secret
+.p2align 2
 _alloc_secret:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
     mov x19, #0
+
 .Las_loop:
     cmp x19, #MAX_SECRETS
     b.hs .Las_none
@@ -133,25 +151,30 @@ _alloc_secret:
     cbz w1, .Las_found
     add x19, x19, #1
     b .Las_loop
+
 .Las_found:
     mov x1, #1
     str w1, [x0, SEC_USED]
     mov x0, x19
     b .Las_ret
+
 .Las_none:
     mov x0, #-1
+
 .Las_ret:
     ldp x19, x20, [sp], #32
     ldp x29, x30, [sp], #16
     ret
 
-.globl _alloc_cap
 // 寻找空闲能力槽并初始化占用标记。
 // 调用者负责随后清零该记录并写入新的能力字段与包裹密钥。
+.globl _alloc_cap
+.p2align 2
 _alloc_cap:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
     mov x19, #0
+
 .Lac_loop:
     cmp x19, #MAX_CAPS
     b.hs .Lac_none
@@ -161,21 +184,25 @@ _alloc_cap:
     cbz w1, .Lac_found
     add x19, x19, #1
     b .Lac_loop
+
 .Lac_found:
     mov x1, #1
     str w1, [x0, CAP_USED]
     mov x0, x19
     b .Lac_ret
+
 .Lac_none:
     mov x0, #-1
+
 .Lac_ret:
     ldp x19, x20, [sp], #32
     ldp x29, x30, [sp], #16
     ret
 
-.globl _state_clear
 // 清空内存中的全部秘密记录与能力记录。
 // 初始化仓库以及加载存储文件前调用，避免旧数据残留。
+.globl _state_clear
+.p2align 2
 _state_clear:
     stp x29, x30, [sp, #-16]!
     adrp x0, _g_secrets@PAGE
@@ -189,9 +216,10 @@ _state_clear:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _state_backup
 // 把秘密数组与能力数组完整复制到备份区域，用于请求级事务快照。
 // 若后续审计失败或存储暂存失败，可通过恢复快照回滚本次内存修改。
+.globl _state_backup
+.p2align 2
 _state_backup:
     stp x29, x30, [sp, #-16]!
     adrp x0, _g_state_backup@PAGE
@@ -210,9 +238,10 @@ _state_backup:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _state_restore
 // 从备份区域恢复秘密与能力数组。
 // 该函数只恢复内存状态，不处理临时文件删除与错误返回。
+.globl _state_restore
+.p2align 2
 _state_restore:
     stp x29, x30, [sp, #-16]!
     adrp x0, _g_secrets@PAGE
@@ -231,9 +260,10 @@ _state_restore:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _build_aad_secret
 // 为秘密值或包裹 DEK 构造带上下文的 AAD 字节串。
 // 格式为标签字节、名称字节、零分隔符、4 字节大端版本号和 8 字节大端创建时间，返回总长度。
+.globl _build_aad_secret
+.p2align 2
 _build_aad_secret:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -275,9 +305,10 @@ _build_aad_secret:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _build_aad_cap
 // 为能力密钥包裹构造 AAD：固定标签前缀、16 字节能力编号与开发者标识字节依次拼接。
 // 返回构造后的字节长度，供 AES-GCM 加解密能力密钥时绑定上下文。
+.globl _build_aad_cap
+.p2align 2
 _build_aad_cap:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -310,18 +341,20 @@ _build_aad_cap:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _line_reset
 // 重置全局行缓冲区长度计数器。
 // 随后所有行追加函数都会从缓冲区起始位置开始构造下一行 key=value 文本。
+.globl _line_reset
+.p2align 2
 _line_reset:
     adrp x0, _g_line_len@PAGE
     add x0, x0, _g_line_len@PAGEOFF
     str xzr, [x0]
     ret
 
-.globl _line_add
 // 把任意字节片段追加到全局行缓冲区并推进长度计数。
 // 调用者保证单行长度不超过缓冲区容量；该函数不进行额外边界检查。
+.globl _line_add
+.p2align 2
 _line_add:
     adrp x2, _g_line_len@PAGE
     add x2, x2, _g_line_len@PAGEOFF
@@ -330,12 +363,14 @@ _line_add:
     add x3, x3, _g_linebuf@PAGEOFF
     add x3, x3, x2
     mov x4, x1
+
 .Lla_loop:
     cbz x4, .Lla_done
     ldrb w5, [x0], #1
     strb w5, [x3], #1
     sub x4, x4, #1
     b .Lla_loop
+
 .Lla_done:
     add x2, x2, x1
     adrp x0, _g_line_len@PAGE
@@ -343,9 +378,10 @@ _line_add:
     str x2, [x0]
     ret
 
-.globl _line_add_c
 // 向行缓冲区追加单个字节。
 // 主要用于换行符、等号及其他单字节分隔符的序列化。
+.globl _line_add_c
+.p2align 2
 _line_add_c:
     adrp x1, _g_line_len@PAGE
     add x1, x1, _g_line_len@PAGEOFF
@@ -357,9 +393,10 @@ _line_add_c:
     str x2, [x1]
     ret
 
-.globl _line_add_dec
 // 把 64 位无符号整数转换为十进制文本并追加到行缓冲区。
 // 内部先定位当前行尾，调用十进制转换函数后更新总长度。
+.globl _line_add_dec
+.p2align 2
 _line_add_dec:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -380,9 +417,10 @@ _line_add_dec:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _line_add_hex
 // 把二进制字节编码为小写十六进制并追加到行缓冲区。
 // 长度计数按输入字节数的两倍增加。
+.globl _line_add_hex
+.p2align 2
 _line_add_hex:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -408,9 +446,10 @@ _line_add_hex:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _line_add_hex32
 // 把 32 位整数转换为 4 字节大端表示，再编码为 8 位十六进制追加到行缓冲区。
 // 主要用于权限位等固定宽度数值字段的序列化。
+.globl _line_add_hex32
+.p2align 2
 _line_add_hex32:
     stp x29, x30, [sp, #-16]!
     sub sp, sp, #16
@@ -427,9 +466,10 @@ _line_add_hex32:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _line_nl
 // 向当前行追加换行符。
 // 完成一行 key=value 记录后调用，随后可由行输出函数写入文件并更新摘要。
+.globl _line_nl
+.p2align 2
 _line_nl:
     stp x29, x30, [sp, #-16]!
     mov w0, #'\n'
@@ -437,9 +477,10 @@ _line_nl:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _line_emit
 // 把当前行缓冲区写入文件描述符，并在提供 HMAC 上下文时同步更新摘要。
 // 写入成功后返回 0，写入失败返回负 errno；meta.mac 行通过传入空上下文跳过摘要更新。
+.globl _line_emit
+.p2align 2
 _line_emit:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
@@ -461,17 +502,20 @@ _line_emit:
     add x1, x1, _g_linebuf@PAGEOFF
     mov x2, x21
     bl _hmac_update
+
 .Lle_ok:
     mov x0, #0
+
 .Lle_ret:
     ldp x21, x22, [sp, #16]
     ldp x19, x20, [sp], #48
     ldp x29, x30, [sp], #16
     ret
 
-.globl _state_str
 // 把版本状态数值映射为文本字符串并返回指针与长度。
 // 用于序列化状态字段以及构造协议响应内容。
+.globl _state_str
+.p2align 2
 _state_str:
     cmp w0, #ST_ACTIVE
     b.eq .Lst_act
@@ -483,25 +527,29 @@ _state_str:
     add x0, x0, _s_destroyed@PAGEOFF
     mov x1, #LEN_DESTROYED
     ret
+
 .Lst_act:
     adrp x0, _s_active@PAGE
     add x0, x0, _s_active@PAGEOFF
     mov x1, #LEN_ACTIVE
     ret
+
 .Lst_dep:
     adrp x0, _s_deprecated@PAGE
     add x0, x0, _s_deprecated@PAGEOFF
     mov x1, #LEN_DEPRECATED
     ret
+
 .Lst_rev:
     adrp x0, _s_revoked@PAGE
     add x0, x0, _s_revoked@PAGEOFF
     mov x1, #LEN_REVOKED
     ret
 
-.globl _kind_str
 // 把能力类型数值映射为 dev 或 admin 文本。
 // 返回的字符串指针与长度可直接交给行构造器或 TLV 输出函数。
+.globl _kind_str
+.p2align 2
 _kind_str:
     cmp w0, #CAP_KIND_ADMIN
     b.eq .Lks_admin
@@ -509,15 +557,17 @@ _kind_str:
     add x0, x0, _s_dev@PAGEOFF
     mov x1, #LEN_DEV
     ret
+
 .Lks_admin:
     adrp x0, _s_admin@PAGE
     add x0, x0, _s_admin@PAGEOFF
     mov x1, #LEN_ADMIN
     ret
 
-.globl _cap_state_str
 // 把能力状态数值映射为 active 或 revoked 文本。
 // 该文本用于能力记录序列化与持久化恢复。
+.globl _cap_state_str
+.p2align 2
 _cap_state_str:
     cmp w0, #CAP_ST_REVOKED
     b.eq .Lcs_rev
@@ -525,15 +575,17 @@ _cap_state_str:
     add x0, x0, _s_active@PAGEOFF
     mov x1, #LEN_ACTIVE
     ret
+
 .Lcs_rev:
     adrp x0, _s_revoked@PAGE
     add x0, x0, _s_revoked@PAGEOFF
     mov x1, #LEN_REVOKED
     ret
 
-.globl _store_prefix_secret
 // 构造秘密字段键前缀 secret.<name>.v<version><field>。
 // 先重置行缓冲，再依次追加固定前缀、名称、版本号与字段名，供调用者继续追加值。
+.globl _store_prefix_secret
+.p2align 2
 _store_prefix_secret:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -569,9 +621,10 @@ _store_prefix_secret:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _store_prefix_cap
 // 构造能力字段键前缀 cap.<cap_id><field>。
 // 能力编号从记录结构体中直接读取 16 字节 ASCII 十六进制文本。
+.globl _store_prefix_cap
+.p2align 2
 _store_prefix_cap:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
@@ -596,9 +649,10 @@ _store_prefix_cap:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _path_with_suffix
 // 把源路径与后缀拼接为新的以 NUL 结尾路径，并检查长度不超过 500 字节。
 // 成功返回 0，长度超限返回 -1，用于生成临时存储与审计文件路径。
+.globl _path_with_suffix
+.p2align 2
 _path_with_suffix:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -626,8 +680,10 @@ _path_with_suffix:
     strb wzr, [x0]
     mov x0, #0
     b .Lps_ret
+
 .Lps_bad:
     mov x0, #-1
+
 .Lps_ret:
     ldp x23, x24, [sp, #32]
     ldp x21, x22, [sp, #16]
@@ -635,9 +691,10 @@ _path_with_suffix:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _build_store_paths
 // 根据全局存储路径生成临时文件路径和审计日志路径。
 // 临时路径追加 .tmp，审计路径追加 .audit，供序列化与审计模块直接使用。
+.globl _build_store_paths
+.p2align 2
 _build_store_paths:
     stp x29, x30, [sp, #-16]!
     adrp x0, _g_tmp_path@PAGE
@@ -747,9 +804,10 @@ _store_kv_dec:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _store_stage
 // 把当前内存状态完整序列化为临时 store.nezha.tmp 文件。
 // 函数依次写头部、全部秘密版本、全部能力记录和最终 meta.mac 密封行，对临时文件执行 fsync 后关闭。
+.globl _store_stage
+.p2align 2
 _store_stage:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-96]!
@@ -886,6 +944,7 @@ _store_stage:
     cbnz x0, .Lss_fail
 
     mov x20, #0
+
 // 遍历所有秘密槽与版本数组，逐字段写出状态、时间戳、末四位、摘要及密文信封。
 // 被吊销或销毁的版本不写出密文与包裹密钥，只保留元数据与摘要。
 .Lss_sec_loop:
@@ -901,6 +960,7 @@ _store_stage:
     bl _strlen
     mov x23, x0
     mov x24, #1
+
 .Lss_ver_loop:
     ldr w0, [x21, SEC_VCOUNT]
     cmp w24, w0
@@ -1004,6 +1064,7 @@ _store_stage:
     b.eq .Lss_value_live
     cmp w0, #ST_DEPRECATED
     b.ne .Lss_value_empty
+
 .Lss_value_live:
     ldrh w26, [x25, V_CTLEN]
     cbz w26, .Lss_value_empty
@@ -1017,6 +1078,7 @@ _store_stage:
     add x0, x0, #76
     mov x1, #16
     bl _line_add_hex
+
 .Lss_value_empty:
     bl _line_nl
     mov x0, x19
@@ -1036,6 +1098,7 @@ _store_stage:
     b.eq .Lss_wrap_live
     cmp w0, #ST_DEPRECATED
     b.ne .Lss_wrap_empty
+
 .Lss_wrap_live:
     ldrh w26, [x25, V_CTLEN]
     cbz w26, .Lss_wrap_empty
@@ -1051,6 +1114,7 @@ _store_stage:
     add x0, x0, #136
     mov x1, #16
     bl _line_add_hex
+
 .Lss_wrap_empty:
     bl _line_nl
     mov x0, x19
@@ -1060,12 +1124,14 @@ _store_stage:
 
     add x24, x24, #1
     b .Lss_ver_loop
+
 .Lss_sec_next:
     add x20, x20, #1
     b .Lss_sec_loop
 
 .Lss_caps:
     mov x20, #0
+
 // 遍历所有能力槽，写出开发者、类型、状态、权限、前缀、有效期、指纹与包裹密钥。
 // 已吊销能力不写出包裹密钥字段。
 .Lss_cap_loop:
@@ -1207,12 +1273,14 @@ _store_stage:
     add x0, x21, CAP_WTAG
     mov x1, #16
     bl _line_add_hex
+
 .Lss_cap_wrap_empty:
     bl _line_nl
     mov x0, x19
     mov x1, sp
     bl _line_emit
     cbnz x0, .Lss_fail
+
 .Lss_cap_next:
     add x20, x20, #1
     b .Lss_cap_loop
@@ -1245,17 +1313,20 @@ _store_stage:
     SYS SYS_close
     mov x0, #0
     b .Lss_ret
+
 .Lss_fail:
     mov x22, x0
     mov x0, x19
     SYS SYS_close
     mov x0, x22
     b .Lss_ret
+
 .Lss_fail_fd:
     mov x22, x0
     mov x0, x19
     SYS SYS_close
     mov x0, x22
+
 .Lss_ret:
     mov x22, x0
     adrp x0, _g_linebuf@PAGE
@@ -1271,10 +1342,12 @@ _store_stage:
     ldp x19, x20, [sp], #96
     ldp x29, x30, [sp], #16
     ret
+
 .Lss_ret_early:
     b .Lss_ret
 
 .section __TEXT,__const
+
 s_c_secret: .ascii "secret."
 s_c_dotv:   .ascii ".v"
 s_c_cap:    .ascii "cap."

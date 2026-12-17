@@ -1,25 +1,29 @@
 // store.nezha 文本存储解析与完整性校验模块。
 // 该模块把 key=value 文本行还原为内存秘密数组与能力数组，并校验最终 meta.mac 密封值是否覆盖全部前置内容。
+
 .include "nezha.inc"
 
 .section __TEXT,__text
 
-.globl _field_eq
 // 比较字段指针和长度是否与指定字面量完全一致。
 // 先比较长度再调用常量时间字节比较，返回 1 表示匹配。
+.globl _field_eq
+.p2align 2
 _field_eq:
     cmp x1, x3
     b.ne .Lfeq_no
     mov x1, x2
     mov x2, x3
     b _ct_equal
+
 .Lfeq_no:
     mov x0, #0
     ret
 
-.globl _hex_field
 // 按期望字节数解码一个十六进制字段。
 // 检查十六进制字符数必须等于期望字节数的两倍，并验证解码结果长度。
+.globl _hex_field
+.p2align 2
 _hex_field:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -33,8 +37,10 @@ _hex_field:
     b.ne .Lhf_bad
     mov x0, #0
     b .Lhf_ret
+
 .Lhf_bad:
     mov x0, #-1
+
 .Lhf_ret:
     ldp x19, x20, [sp], #32
     ldp x29, x30, [sp], #16
@@ -57,6 +63,7 @@ _parse_secret_line:
     add x23, x19, x20
     add x24, x19, #7
     mov x25, x24
+
 .Lpsl_namedot:
     cmp x25, x23
     b.hs .Lpsl_bad
@@ -65,6 +72,7 @@ _parse_secret_line:
     b.eq .Lpsl_namedot_found
     add x25, x25, #1
     b .Lpsl_namedot
+
 .Lpsl_namedot_found:
     sub x26, x25, x24
     cmp x26, #1
@@ -87,6 +95,7 @@ _parse_secret_line:
     b.ne .Lpsl_bad
     add x25, x25, #1
     mov x27, x25
+
 .Lpsl_vdig:
     cmp x25, x23
     b.hs .Lpsl_bad
@@ -96,6 +105,7 @@ _parse_secret_line:
     b.hi .Lpsl_vend
     add x25, x25, #1
     b .Lpsl_vdig
+
 .Lpsl_vend:
     cmp w0, #'.'
     b.ne .Lpsl_bad
@@ -142,8 +152,10 @@ _parse_secret_line:
     ldr x2, [sp, #8]
     bl _memcpy
     b .Lpsl_common
+
 .Lpsl_have_sec:
     mov x24, x0
+
 .Lpsl_common:
     str x24, [sp, #48]
     mov x0, x24
@@ -158,6 +170,7 @@ _parse_secret_line:
     cmp x1, x0
     b.ls .Lpsl_vc_ok
     str w1, [x26, SEC_VCOUNT]
+
 // 更新秘密记录的版本计数与版本号字段。
 // 如果当前行版本号大于已记录版本数，则把版本计数提升到该版本号。
 .Lpsl_vc_ok:
@@ -201,14 +214,18 @@ _parse_secret_line:
     cbz x0, .Lpsl_bad
     mov w0, #ST_DESTROYED
     b .Lpsl_st_set
+
 .Lpsl_st_active:
     mov w0, #ST_ACTIVE
     b .Lpsl_st_set
+
 .Lpsl_st_dep:
     mov w0, #ST_DEPRECATED
     b .Lpsl_st_set
+
 .Lpsl_st_rev:
     mov w0, #ST_REVOKED
+
 .Lpsl_st_set:
     str w0, [x25, V_STATE]
     b .Lpsl_ok
@@ -231,6 +248,7 @@ _parse_secret_line:
     ldr x0, [sp, #56]
     str x0, [x25, V_CREATED]
     b .Lpsl_ok
+
 .Lpsl_try_changed:
     ldr x0, [sp, #32]
     ldr x1, [sp, #40]
@@ -247,6 +265,7 @@ _parse_secret_line:
     ldr x0, [sp, #56]
     str x0, [x25, V_CHANGED]
     b .Lpsl_ok
+
 .Lpsl_try_sm3:
     ldr x0, [sp, #32]
     ldr x1, [sp, #40]
@@ -262,6 +281,7 @@ _parse_secret_line:
     bl _hex_field
     cbnz x0, .Lpsl_bad
     b .Lpsl_ok
+
 // 解析 last4 字段：解码 4 字节末四位标记。
 // 短值使用文本 **** 的十六进制表示，长值保留真实末四位字节。
 .Lpsl_try_last4:
@@ -279,6 +299,7 @@ _parse_secret_line:
     bl _hex_field
     cbnz x0, .Lpsl_bad
     b .Lpsl_ok
+
 // 解析 value 密文信封：格式为随机数 12 字节、密文 ct_len 字节、标签 16 字节。
 // 解析时需分别写入版本结构中的非连续字段：随机数、密文固定区与固定偏移的标签区。
 .Lpsl_try_value:
@@ -328,9 +349,11 @@ _parse_secret_line:
     cmp x0, #16
     b.ne .Lpsl_bad
     b .Lpsl_ok
+
 .Lpsl_value_empty:
     strh wzr, [x25, V_CTLEN]
     b .Lpsl_ok
+
 // 解析 wrapped 包裹密钥信封：12 字节随机数、32 字节包裹 DEK、16 字节标签。
 // 该信封在版本结构中连续存放，可直接按 60 字节布局解码。
 .Lpsl_try_wrapped:
@@ -352,15 +375,19 @@ _parse_secret_line:
     cmp x0, #60
     b.ne .Lpsl_bad
     b .Lpsl_ok
+
 .Lpsl_wrapped_zero:
     mov x1, #60
     bl _secure_zero
     b .Lpsl_ok
+
 .Lpsl_ok:
     mov x0, #0
     b .Lpsl_ret
+
 .Lpsl_bad:
     mov x0, #-1
+
 .Lpsl_ret:
     add sp, sp, #80
     ldp x27, x28, [sp, #64]
@@ -420,11 +447,13 @@ _parse_cap_line:
     mov x2, #16
     bl _memcpy
     b .Lpcl_common
+
 .Lpcl_have:
     mov x26, x0
     mov x0, x26
     bl _cap_ptr
     mov x27, x0
+
 .Lpcl_common:
     ldr x24, [sp, #0]
     ldr x25, [sp, #8]
@@ -451,6 +480,7 @@ _parse_cap_line:
     mov x2, x22
     bl _memcpy
     b .Lpcl_ok
+
 .Lpcl_try_kind:
     cmp x25, #4
     b.ne .Lpcl_try_state
@@ -477,11 +507,14 @@ _parse_cap_line:
     cbz x0, .Lpcl_bad
     mov w0, #CAP_KIND_ADMIN
     b .Lpcl_kind_set
+
 .Lpcl_kind_dev:
     mov w0, #CAP_KIND_DEV
+
 .Lpcl_kind_set:
     str w0, [x27, CAP_KIND]
     b .Lpcl_ok
+
 .Lpcl_try_state:
     cmp x25, #5
     b.ne .Lpcl_try_scopes
@@ -508,11 +541,14 @@ _parse_cap_line:
     cbz x0, .Lpcl_bad
     mov w0, #CAP_ST_REVOKED
     b .Lpcl_state_set
+
 .Lpcl_state_active:
     mov w0, #CAP_ST_ACTIVE
+
 .Lpcl_state_set:
     str w0, [x27, CAP_STATE]
     b .Lpcl_ok
+
 .Lpcl_try_scopes:
     cmp x25, #6
     b.ne .Lpcl_try_created
@@ -535,6 +571,7 @@ _parse_cap_line:
     bl _be32_load
     str w0, [x27, CAP_SCOPES]
     b .Lpcl_ok
+
 .Lpcl_try_prefix:
     ldr x0, [sp, #0]
     ldr x1, [sp, #8]
@@ -560,6 +597,7 @@ _parse_cap_line:
     cmp x0, x1
     b.ne .Lpcl_bad
     b .Lpcl_ok
+
 .Lpcl_try_created:
     cmp x25, #7
     b.ne .Lpcl_try_fp
@@ -578,6 +616,7 @@ _parse_cap_line:
     ldr x0, [sp, #24]
     str x0, [x27, CAP_CREATED]
     b .Lpcl_ok
+
 .Lpcl_try_expires:
     ldr x0, [sp, #0]
     ldr x1, [sp, #8]
@@ -594,6 +633,7 @@ _parse_cap_line:
     ldr x0, [sp, #24]
     str x0, [x27, CAP_EXPIRES]
     b .Lpcl_ok
+
 .Lpcl_try_fp:
     cmp x25, #2
     b.ne .Lpcl_bad
@@ -611,6 +651,7 @@ _parse_cap_line:
     bl _hex_field
     cbnz x0, .Lpcl_bad
     b .Lpcl_ok
+
 .Lpcl_try_wrapped:
     ldr x0, [sp, #0]
     ldr x1, [sp, #8]
@@ -629,15 +670,19 @@ _parse_cap_line:
     cmp x0, #60
     b.ne .Lpcl_bad
     b .Lpcl_ok
+
 .Lpcl_wrap_zero:
     mov x1, #60
     bl _secure_zero
     b .Lpcl_ok
+
 .Lpcl_ok:
     mov x0, #0
     b .Lpcl_ret
+
 .Lpcl_bad:
     mov x0, #-1
+
 .Lpcl_ret:
     add sp, sp, #48
     ldp x27, x28, [sp, #64]
@@ -648,9 +693,10 @@ _parse_cap_line:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _parse_line
 // 解析单行 key=value 并将其分发到头部字段、秘密行或能力行。
 // 函数区分 format、vault、kdf、iter、salt、verifier、master_fp、pepper 字段与 meta.mac 密封行，并记录密封行在文件中的偏移。
+.globl _parse_line
+.p2align 2
 _parse_line:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-80]!
@@ -680,6 +726,7 @@ _parse_line:
     bl _ct_equal
     cbz x0, .Lpl_bad
     b .Lpl_ok
+
 .Lpl_try_vault:
     mov x0, x19
     mov x1, x20
@@ -707,6 +754,7 @@ _parse_line:
     add x0, x0, _g_vault_id_len@PAGEOFF
     str x22, [x0]
     b .Lpl_ok
+
 .Lpl_try_kdf:
     mov x0, x19
     mov x1, x20
@@ -724,6 +772,7 @@ _parse_line:
     bl _ct_equal
     cbz x0, .Lpl_bad
     b .Lpl_ok
+
 .Lpl_try_iter:
     mov x0, x19
     mov x1, x20
@@ -749,6 +798,7 @@ _parse_line:
     add x0, x0, _g_iterations@PAGEOFF
     str w1, [x0]
     b .Lpl_ok
+
 .Lpl_try_salt:
     mov x0, x19
     mov x1, x20
@@ -765,6 +815,7 @@ _parse_line:
     bl _hex_field
     cbnz x0, .Lpl_bad
     b .Lpl_ok
+
 .Lpl_try_verifier:
     mov x0, x19
     mov x1, x20
@@ -781,6 +832,7 @@ _parse_line:
     bl _hex_field
     cbnz x0, .Lpl_bad
     b .Lpl_ok
+
 .Lpl_try_masterfp:
     mov x0, x19
     mov x1, x20
@@ -797,6 +849,7 @@ _parse_line:
     bl _hex_field
     cbnz x0, .Lpl_bad
     b .Lpl_ok
+
 .Lpl_try_pepnonce:
     mov x0, x19
     mov x1, x20
@@ -813,6 +866,7 @@ _parse_line:
     bl _hex_field
     cbnz x0, .Lpl_bad
     b .Lpl_ok
+
 .Lpl_try_pepct:
     mov x0, x19
     mov x1, x20
@@ -829,6 +883,7 @@ _parse_line:
     bl _hex_field
     cbnz x0, .Lpl_bad
     b .Lpl_ok
+
 .Lpl_try_peptag:
     mov x0, x19
     mov x1, x20
@@ -845,6 +900,7 @@ _parse_line:
     bl _hex_field
     cbnz x0, .Lpl_bad
     b .Lpl_ok
+
 .Lpl_try_metamac:
     mov x0, x19
     mov x1, x20
@@ -864,6 +920,7 @@ _parse_line:
     add x0, x0, _g_meta_line_off@PAGEOFF
     str x23, [x0]
     b .Lpl_ok
+
 .Lpl_try_secret:
     cmp x20, #7
     b.lo .Lpl_try_cap
@@ -879,6 +936,7 @@ _parse_line:
     mov x3, x22
     bl _parse_secret_line
     b .Lpl_ret
+
 .Lpl_try_cap:
     cmp x20, #4
     b.lo .Lpl_bad
@@ -894,11 +952,14 @@ _parse_line:
     mov x3, x22
     bl _parse_cap_line
     b .Lpl_ret
+
 .Lpl_ok:
     mov x0, #0
     b .Lpl_ret
+
 .Lpl_bad:
     mov x0, #-1
+
 .Lpl_ret:
     ldp x25, x26, [sp, #48]
     ldp x23, x24, [sp, #32]
@@ -907,9 +968,10 @@ _parse_line:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _store_parse
 // 按行扫描完整 store 缓冲区并重建内存状态。
 // 函数校验每行 split 结果与字段格式，记录 meta.mac 行偏移，调用状态归一化，并在缺少必要头部字段时返回失败。
+.globl _store_parse
+.p2align 2
 _store_parse:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-96]!
@@ -930,10 +992,12 @@ _store_parse:
     add x0, x0, _g_iterations@PAGEOFF
     str wzr, [x0]
     bl _state_clear
+
 .Lstp_loop:
     cmp x19, x20
     b.hs .Lstp_done
     mov x21, x19
+
 .Lstp_scan:
     cmp x19, x20
     b.hs .Lstp_bad
@@ -942,12 +1006,14 @@ _store_parse:
     b.eq .Lstp_nl
     add x19, x19, #1
     b .Lstp_scan
+
 .Lstp_nl:
     mov x22, x19
     add x19, x19, #1
     sub x23, x22, x21
     cbz x23, .Lstp_bad
     mov x24, x21
+
 .Lstp_eq:
     cmp x24, x22
     b.hs .Lstp_bad
@@ -956,6 +1022,7 @@ _store_parse:
     b.eq .Lstp_eq_found
     add x24, x24, #1
     b .Lstp_eq
+
 .Lstp_eq_found:
     mov x25, x24
     sub x25, x25, x21
@@ -969,6 +1036,7 @@ _store_parse:
     bl _parse_line
     cbnz x0, .Lstp_bad
     b .Lstp_loop
+
 .Lstp_done:
     adrp x0, _g_meta_line_off@PAGE
     add x0, x0, _g_meta_line_off@PAGEOFF
@@ -985,8 +1053,10 @@ _store_parse:
     bl _state_normalize
     mov x0, #0
     b .Lstp_ret
+
 .Lstp_bad:
     mov x0, #-1
+
 .Lstp_ret:
     ldp x27, x28, [sp, #64]
     ldp x25, x26, [sp, #48]
@@ -996,9 +1066,10 @@ _store_parse:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _store_verify_mac
 // 验证 store.nezha 的最终密封行。
 // 要求 meta.mac 行恰好占文件末尾 74 字节，并使用 K_meta 对密封行之前的全部内容执行 HMAC-SM3 校验。
+.globl _store_verify_mac
+.p2align 2
 _store_verify_mac:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -1025,22 +1096,26 @@ _store_verify_mac:
     b.ne .Lsvm_bad
     mov x0, #0
     b .Lsvm_ret
+
 .Lsvm_bad:
     mov x0, #-1
+
 .Lsvm_ret:
     ldp x19, x20, [sp], #32
     ldp x29, x30, [sp], #16
     ret
 
-.globl _state_normalize
 // 根据版本状态重新计算每个秘密的活跃版本号。
 // 加载存储后版本状态来自文本解析，归一化步骤保证默认读取逻辑能够找到唯一活跃版本。
+.globl _state_normalize
+.p2align 2
 _state_normalize:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
     stp x21, x22, [sp, #16]
     stp x23, x24, [sp, #32]
     mov x19, #0
+
 .Lsn_sec_loop:
     cmp x19, #MAX_SECRETS
     b.hs .Lsn_done
@@ -1051,6 +1126,7 @@ _state_normalize:
     cbz w1, .Lsn_sec_next
     str wzr, [x20, SEC_ACTIVE]
     mov x21, #1
+
 .Lsn_ver_loop:
     ldr w0, [x20, SEC_VCOUNT]
     cmp w21, w0
@@ -1063,12 +1139,15 @@ _state_normalize:
     cmp w0, #ST_ACTIVE
     b.ne .Lsn_ver_next
     str w21, [x20, SEC_ACTIVE]
+
 .Lsn_ver_next:
     add x21, x21, #1
     b .Lsn_ver_loop
+
 .Lsn_sec_next:
     add x19, x19, #1
     b .Lsn_sec_loop
+
 .Lsn_done:
     ldp x23, x24, [sp, #32]
     ldp x21, x22, [sp, #16]
@@ -1077,6 +1156,7 @@ _state_normalize:
     ret
 
 .section __TEXT,__const
+
 s_ps_state:    .ascii "state"
 s_ps_created:  .ascii "created"
 s_ps_changed:  .ascii "changed"
@@ -1106,9 +1186,11 @@ s_p_cap:       .ascii "cap."
 s_hdr_kdfval:  .ascii "pbkdf2-hmac-sm3"
 
 .section __TEXT,__text
-.globl _store_map_file
+
 // 以只读方式打开 store.nezha 并通过 lseek 与 mmap 映射到内存。
 // 成功时返回映射指针与文件大小，失败时返回负 errno，供服务启动阶段解析与校验。
+.globl _store_map_file
+.p2align 2
 _store_map_file:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
@@ -1143,11 +1225,13 @@ _store_map_file:
     mov x0, x21
     mov x1, x20
     b .Lsmf_ret
+
 .Lsmf_bad:
     mov x20, x0
     mov x0, x19
     SYS SYS_close
     mov x0, x20
+
 .Lsmf_ret:
     ldp x21, x22, [sp, #16]
     ldp x19, x20, [sp], #48

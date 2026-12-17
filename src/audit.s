@@ -1,12 +1,14 @@
 // 追加式哈希链审计日志模块。
 // 该模块负责构造固定头加名称与主体载荷的审计记录、计算 SM3 链式哈希与 HMAC-SM3 标签、持久化写入以及在启动和审计查询时验证整条链。
+
 .include "nezha.inc"
 
 .section __TEXT,__text
 
-.globl _audit_append
 // 从全局审计上下文构造一条完整审计记录并持久化追加到审计文件。
 // 函数写入魔数、操作码、结论、原因、序号、服务器时间、请求编号、目标版本、名称与主体，计算 entry_hash 与 HMAC-SM3 标签，执行单次写与 fsync 后才更新内存链头。
+.globl _audit_append
+.p2align 2
 _audit_append:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-96]!
@@ -64,6 +66,7 @@ _audit_append:
     cmp x23, #MAX_NAME
     b.ls .Laa_nl_ok
     mov x23, #MAX_NAME
+
 .Laa_nl_ok:
     adrp x0, _g_who_len@PAGE
     add x0, x0, _g_who_len@PAGEOFF
@@ -71,6 +74,7 @@ _audit_append:
     cmp x24, #120
     b.ls .Laa_wl_ok
     mov x24, #120
+
 .Laa_wl_ok:
     add x0, x19, #AUD_NAMELEN
     mov w1, w23
@@ -140,6 +144,7 @@ _audit_append:
     bl _memcpy
     mov x0, #0
     b .Laa_ret
+
 // 审计写入或 fsync 失败时保持序号与链头不变。
 // 错误以负值返回给请求调度器，由调度器执行停机保护并禁止发送未审计回复。
 .Laa_fail:
@@ -147,6 +152,7 @@ _audit_append:
     cmp x0, #0
     b.lt .Laa_ret
     mov x0, #-1
+
 .Laa_ret:
     add sp, sp, #640
     ldp x27, x28, [sp, #64]
@@ -157,9 +163,10 @@ _audit_append:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _audit_verify_data
 // 在内存缓冲区中逐条验证审计记录链。
 // 检查魔数、版本、决策值、连续序号、记录长度边界、前驱哈希一致性、entry_hash 重算结果以及 HMAC-SM3 标签。
+.globl _audit_verify_data
+.p2align 2
 _audit_verify_data:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-96]!
@@ -177,6 +184,7 @@ _audit_verify_data:
     add x9, sp, #128
     stp xzr, xzr, [x9]
     stp xzr, xzr, [x9, #16]
+
 // 逐条读取审计记录并验证序列字段。
 // 解析名称与主体长度后比较前一条 entry_hash，再重算当前记录哈希并校验标签。
 .Lavd_loop:
@@ -255,21 +263,26 @@ _audit_verify_data:
     add x23, x23, x27
     add x24, x24, #1
     b .Lavd_loop
+
 .Lavd_done:
     sub x0, x24, #1
     cbz x21, .Lavd_no_count
     str x0, [x21]
+
 .Lavd_no_count:
     cbz x22, .Lavd_no_head
     mov x0, x22
     add x1, sp, #128
     mov x2, #32
     bl _memcpy
+
 .Lavd_no_head:
     mov x0, #0
     b .Lavd_ret
+
 .Lavd_bad:
     mov x0, #-1
+
 .Lavd_ret:
     add sp, sp, #192
     ldp x27, x28, [sp, #64]
@@ -280,9 +293,10 @@ _audit_verify_data:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _audit_open_verify
 // 以追加模式打开审计文件，并验证已有内容的完整链。
 // 空文件直接认为链头为零序号与全零哈希；非空文件映射后调用验证函数，再扫描记录长度统计序号并保留可追加的描述符。
+.globl _audit_open_verify
+.p2align 2
 _audit_open_verify:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -346,6 +360,7 @@ _audit_open_verify:
     mov x21, x0
     mov x22, #0
     mov x23, #0
+
 // 验证通过后按记录长度顺序扫描文件。
 // 累计已有记录总数作为当前审计序号，便于后续追加从正确序号继续。
 .Laov_count:
@@ -363,6 +378,7 @@ _audit_open_verify:
     add x22, x22, x0
     add x23, x23, #1
     b .Laov_count
+
 .Laov_count_done:
     mov x0, x21
     mov x1, x20
@@ -371,6 +387,7 @@ _audit_open_verify:
     add x0, x0, _g_audit_seq@PAGEOFF
     str x23, [x0]
     b .Laov_keep
+
 .Laov_empty:
     adrp x0, _g_audit_seq@PAGE
     add x0, x0, _g_audit_seq@PAGEOFF
@@ -379,17 +396,21 @@ _audit_open_verify:
     add x0, x0, _g_audit_head@PAGEOFF
     mov x1, #32
     bl _secure_zero
+
 .Laov_keep:
     adrp x0, _g_audit_fd@PAGE
     add x0, x0, _g_audit_fd@PAGEOFF
     str w19, [x0]
     mov x0, #0
     b .Laov_ret
+
 .Laov_close_bad:
     mov x0, x19
     SYS SYS_close
+
 .Laov_bad:
     mov x0, #-1
+
 .Laov_ret:
     ldp x21, x22, [sp, #16]
     ldp x23, x24, [sp, #32]
@@ -397,9 +418,10 @@ _audit_open_verify:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _audit_map
 // 通过当前审计描述符获取文件大小并以只读方式映射整个审计文件。
 // 文件为空时返回空指针与零长度，其他错误返回负值供调用者转换为内部错误。
+.globl _audit_map
+.p2align 2
 _audit_map:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -425,21 +447,25 @@ _audit_map:
     b.lt .Lam_bad
     mov x1, x20
     b .Lam_ret
+
 .Lam_empty:
     mov x0, #0
     mov x1, #0
     b .Lam_ret
+
 .Lam_bad:
     mov x0, #-1
     mov x1, #0
+
 .Lam_ret:
     ldp x19, x20, [sp], #32
     ldp x29, x30, [sp], #16
     ret
 
-.globl _audit_scan_seq
 // 在已映射的审计文件中查找第一条序号大于等于指定起始序号的记录。
 // 函数依据记录头中的名称长度与主体长度跳过前置记录，返回匹配记录指针或空指针。
+.globl _audit_scan_seq
+.p2align 2
 _audit_scan_seq:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -450,6 +476,7 @@ _audit_scan_seq:
     mov x21, x2
     cbz x19, .Lasq_none
     mov x22, #0
+
 .Lasq_loop:
     cmp x22, x20
     b.hs .Lasq_none
@@ -467,11 +494,14 @@ _audit_scan_seq:
     add x0, x0, #AUD_HDR
     add x22, x22, x0
     b .Lasq_loop
+
 .Lasq_found:
     mov x0, x23
     b .Lasq_ret
+
 .Lasq_none:
     mov x0, #0
+
 .Lasq_ret:
     ldp x23, x24, [sp, #32]
     ldp x21, x22, [sp, #16]
