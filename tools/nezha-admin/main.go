@@ -352,13 +352,13 @@ commands (flags or positional shorthand both work):
   hello
   all [prefix] [--versions]       | 彩色 TUI 表格总览所有密钥（值已脱敏 + 时间戳）
   put <name> <value>              | put --name N --value V [--cas N]
-  get <name> [version]            | get --name N [--version V] [--raw]
+  get <name>[.<ver>] [--raw]      | get --name N [--version V] [--raw]  (e.g. get testing.1)
   inspect <name>                  | inspect --name N
   list [prefix]                   | list [--prefix P]
-  deprecate <name> <version>      | deprecate --name N --version V
-  activate <name> <version>       | activate --name N --version V
-  revoke <name> <version>         | revoke --name N --version V
-  destroy <name> [version]        | destroy --name N [--version V]
+  deprecate <name>.<ver>          | deprecate <name> <ver>
+  activate <name>.<ver>           | activate <name> <ver>
+  revoke <name>.<ver>             | revoke <name> <ver>
+  destroy <name>[.<ver>]          | destroy <name> [ver]
   cap-issue <dev> <scopes> [pref] | cap-issue --dev D --scopes read,list|HEX [--expires UNIX] [--prefix P]
   cap-list [dev]                  | cap-list [--dev D]
   cap-revoke <cap_id>             | cap-revoke --cap-id ID
@@ -459,6 +459,28 @@ func requireUint32(name string, v uint64) uint32 {
 		os.Exit(2)
 	}
 	return uint32(v)
+}
+
+// 解析 "key.version" 语法（例如 testing.1、testing.2、testing.v3）。
+// 由于合法密钥名不含 '.'，点号后的正整数可无歧义地表示显式版本号。
+func splitNameVersion(raw string, ver uint64, hasVer bool) (string, uint64, bool, error) {
+	idx := strings.LastIndexByte(raw, '.')
+	if idx < 0 {
+		return raw, ver, hasVer, nil
+	}
+	base := raw[:idx]
+	suffix := strings.TrimPrefix(raw[idx+1:], "v")
+	if base == "" || suffix == "" {
+		return "", 0, false, fmt.Errorf("invalid key.version syntax %q (expected e.g. testing.1)", raw)
+	}
+	parsed, err := strconv.ParseUint(suffix, 10, 32)
+	if err != nil || parsed == 0 {
+		return "", 0, false, fmt.Errorf("invalid version in %q (expected positive integer, e.g. testing.1)", raw)
+	}
+	if hasVer {
+		return "", 0, false, fmt.Errorf("version specified twice (%q and version %d)", raw, ver)
+	}
+	return base, parsed, true, nil
 }
 
 // 将子命令参数中的标志移到位置参数之前，使 "get api_key --raw" 与 "get --raw api_key" 都能正常解析。
@@ -632,7 +654,13 @@ func main() {
 			seen["version"] = true
 		}
 		if name == "" {
-			fmt.Fprintln(os.Stderr, "get requires <name> or --name")
+			fmt.Fprintln(os.Stderr, "get requires <name>[.<version>] or --name")
+			os.Exit(2)
+		}
+		var err error
+		name, version, seen["version"], err = splitNameVersion(name, version, seen["version"])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
 		op = opSecretGet
@@ -668,7 +696,7 @@ func main() {
 	case "deprecate", "activate", "revoke":
 		sub.StringVar(&name, "name", "", "")
 		sub.Uint64Var(&version, "version", 0, "")
-		sub.Parse(rest)
+		sub.Parse(reorderFlags(rest, nil))
 		seen := visitedFlags(sub)
 		pos := sub.Args()
 		if name == "" && len(pos) >= 1 {
@@ -683,8 +711,16 @@ func main() {
 			version = v
 			seen["version"] = true
 		}
+		if name != "" {
+			var err error
+			name, version, seen["version"], err = splitNameVersion(name, version, seen["version"])
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+		}
 		if name == "" || !seen["version"] {
-			fmt.Fprintf(os.Stderr, "%s requires <name> <version> or --name and --version\n", cmd)
+			fmt.Fprintf(os.Stderr, "%s requires <name>.<version> or <name> <version>\n", cmd)
 			os.Exit(2)
 		}
 		body = append(body, tlv(tagName, []byte(name))...)
@@ -700,7 +736,7 @@ func main() {
 	case "destroy":
 		sub.StringVar(&name, "name", "", "")
 		sub.Uint64Var(&version, "version", 0, "")
-		sub.Parse(rest)
+		sub.Parse(reorderFlags(rest, nil))
 		seen := visitedFlags(sub)
 		pos := sub.Args()
 		if name == "" && len(pos) >= 1 {
@@ -716,7 +752,13 @@ func main() {
 			seen["version"] = true
 		}
 		if name == "" {
-			fmt.Fprintln(os.Stderr, "destroy requires <name> or --name")
+			fmt.Fprintln(os.Stderr, "destroy requires <name>[.<version>] or --name")
+			os.Exit(2)
+		}
+		var err error
+		name, version, seen["version"], err = splitNameVersion(name, version, seen["version"])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
 		op = opSecretDestroy

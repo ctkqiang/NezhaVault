@@ -118,9 +118,9 @@ func statusHint(code byte) string {
 	case 4:
 		return "目标密钥、版本或能力不存在"
 	case 6:
-		return "当前没有活跃版本，请显式指定版本号（如 get <name> <version>）"
+		return "当前没有活跃版本，请使用 <key>.<version> 显式指定版本（如 get testing.1）"
 	case 7:
-		return "读取已弃用版本需要 deprecated_ok 权限位并显式指定版本号"
+		return "读取已弃用版本需要 deprecated_ok 权限位并使用 <key>.<version>（如 get testing.1）"
 	case 10:
 		return "参数非法（提示：密钥名与前缀仅允许小写字母、数字、_、-，最多 64 字节，不可含点号或大写）"
 	case 18:
@@ -595,11 +595,8 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 		}
 
 		if showVersions {
-			for idx, vm := range versions {
-				dispName := it.name
-				if idx > 0 {
-					dispName = "↳ " + it.name
-				}
+			for _, vm := range versions {
+				dispName := fmt.Sprintf("%s.%d", it.name, vm.version)
 				addRow(dispName, vm, fmt.Sprintf("v%d", vm.version))
 			}
 			continue
@@ -665,7 +662,7 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 		statePad := strings.Repeat(" ", widths[2]-utf8.RuneCountInString(r.stateTxt))
 
 		nameColor := p.cyn + p.bld
-		if strings.HasPrefix(r.name, "↳ ") {
+		if r.state == 3 || r.state == 4 {
 			nameColor = p.dim
 		}
 		valColor := p.mag
@@ -691,7 +688,7 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 	}
 
 	fmt.Printf("%s%s%s\n", p.dim, renderBorder("╰", "┴", "╯", widths), p.rst)
-	fmt.Printf("%s  读取明文: ./nezha get <name> --raw  ·  查看全部历史版本: ./nezha all --versions%s\n\n", p.dim, p.rst)
+	fmt.Printf("%s  读取明文: ./nezha get <key> --raw 或 ./nezha get <key>.<ver> --raw  ·  展开全部版本: ./nezha all --versions%s\n\n", p.dim, p.rst)
 	return 0
 }
 

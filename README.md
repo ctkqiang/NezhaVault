@@ -93,22 +93,28 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 ╰──────────────┴───────┴────────────┴──────────────────┴─────────────────────┴───────────────╯
 ```
 
-### 3. 读取密钥值
+### 3. 读取密钥值（支持 `key.version` 指定任意版本）
+
+同一个密钥多次 `put` 会自动生成递增版本（`v1`、`v2`、`v3`…）。当两个项目需要共用同一个密钥名、但分别读取旧值与新值时，直接使用 **`<key>.<version>`** 即可：
 
 ```sh
-# 读取当前活跃版本（带尾部换行，适合终端查看）
-./nezha get api_key
+# 读取当前活跃版本（默认最新版本，例如 v3）
+./nezha get testing
 
 # 仅输出原始字节（不附加换行，推荐用于脚本、管道与环境变量注入）
-./nezha get api_key --raw
+./nezha get testing --raw
+
+# 使用 key.version 直接读取指定版本（适合多项目同时使用旧值与新值）
+./nezha get testing.1 --raw       # 项目 A 读取旧值 (v1)
+./nezha get testing.2 --raw       # 项目 B 读取 v2
+./nezha get testing.3 --raw       # 项目 C 读取最新值 (v3)
 
 # 直接注入到当前 Shell 环境变量或传给应用
-export API_KEY="$(./nezha get api_key --raw)"
-
-# 读取指定历史版本（需显式指定版本号，例如读取已弃用的 v1）
-./nezha get api_key 1
-./nezha get api_key 1 --raw
+export API_KEY="$(./nezha get testing --raw)"
+export LEGACY_API_KEY="$(./nezha get testing.1 --raw)"
 ```
+
+> 提示：同样支持 `./nezha deprecate testing.1`、`./nezha activate testing.2`、`./nezha revoke testing.1`、`./nezha destroy testing.1`。运行 `./nezha all --versions` 可直接查看所有 `testing.1`、`testing.2`、`testing.3` 版本列表。
 
 ### 4. 只查看元数据（不暴露明文）
 
@@ -123,19 +129,27 @@ export API_KEY="$(./nezha get api_key --raw)"
 建议为每个应用或工作节点签发最小权限的开发者能力，而不是分发管理员密钥：
 
 ```sh
-# 1) 管理员签发只读能力（仅允许访问 prod_ 开头的密钥）
+# 1) 管理员签发只读能力（仅允许访问 prod_ 开头的密钥；如需读取历史旧版本如 prod_api.1，加上 deprecated_ok）
 ./nezha cap-issue worker1 read,inspect,list prod_
+./nezha cap-issue legacy_app read,deprecated_ok prod_
 # 从输出中记下：
 #   cap_id=<16位十六进制>
 #   cap_key=<64位十六进制>（仅显示一次）
 
-# 2) 应用侧使用该开发者能力读取密钥值
+# 2) 应用侧使用该开发者能力读取密钥值（新项目读活跃版本，旧项目用 key.1 读历史版本）
 ./build/nezha-admin \
   --socket ~/.nezha/nezha.sock \
   --dev worker1 \
   --cap-id <16位cap_id> \
   --cap-key <64位cap_key> \
   get prod_api_key --raw
+
+./build/nezha-admin \
+  --socket ~/.nezha/nezha.sock \
+  --dev legacy_app \
+  --cap-id <legacy_cap_id> \
+  --cap-key <legacy_cap_key> \
+  get prod_api_key.1 --raw
 
 # 也可以通过环境变量传递凭据（NEZHA_SOCKET / NEZHA_DEV_ID / NEZHA_CAP_ID / NEZHA_CAP_KEY）
 NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
@@ -149,10 +163,10 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 | 生命周期 | `./nezha build` / `init` / `start` / `stop` / `restart` / `status` | 构建、初始化、启停与状态查看 |
 | 秘密总览与读写 | `./nezha all [prefix] [--versions]` | 彩色 TUI 表格查看全部密钥（脱敏值 + 时间戳） |
 | 秘密总览与读写 | `./nezha put <name> <value> [--cas N]` | 写入/轮换密钥，自动递增版本号 |
-| 秘密总览与读写 | `./nezha get <name> [version] [--raw]` | 读取活跃版本或指定历史版本明文 |
+| 秘密总览与读写 | `./nezha get <name>[.<ver>] [--raw]` | 读取活跃版本或用 `testing.1` 指定历史版本明文 |
 | 秘密总览与读写 | `./nezha list [prefix]` / `inspect <name>` | 查看纯元数据与 SM3 摘要 |
-| 版本状态控制 | `./nezha deprecate <name> <ver>` / `activate <name> <ver>` | 弃用或重新激活指定版本 |
-| 密码学擦除 | `./nezha revoke <name> <ver>` / `destroy <name> [ver]` | 吊销并擦除密文，或彻底销毁（省去 ver 销毁全部版本） |
+| 版本状态控制 | `./nezha deprecate <name>.<ver>` / `activate <name>.<ver>` | 弃用或重新激活指定版本 |
+| 密码学擦除 | `./nezha revoke <name>.<ver>` / `destroy <name>[.<ver>]` | 吊销并擦除密文，或彻底销毁（省去版本销毁全部） |
 | 能力管理 | `./nezha cap-issue <dev> <scopes> [prefix]` | 签发开发者能力（`scopes` 支持 `read,inspect,list,write,all` 或十六进制） |
 | 能力管理 | `./nezha cap-list [dev]` / `cap-inspect <id>` / `cap-rotate <id>` / `cap-revoke <id>` | 列出、检查、轮换或吊销能力 |
 | 审计日志 | `./nezha audit` / `audit-verify` / `audit-head` / `audit-tail` | 校验哈希链完整性并查看最近审计记录 |

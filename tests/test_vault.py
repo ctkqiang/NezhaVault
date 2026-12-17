@@ -1684,7 +1684,65 @@ def test_response_overflow_and_nezha_admin():
             )
             assert p.returncode == 0, p.stderr
             assert b"\x1b[" in p.stdout and b"<erased>" in p.stdout
+            assert b"cli_k.1" in p.stdout and b"cli_k.2" in p.stdout
             assert b"v2_data" not in p.stdout
+            # 验证 key.version 语法（testing.1 / testing.2 / testing.3）。
+            for idx, val in ((1, "old_val"), (2, "mid_val"), (3, "new_val")):
+                p = subprocess.run(
+                    base + ["put", "testing", val],
+                    env=env,
+                    capture_output=True,
+                    timeout=5,
+                )
+                assert p.returncode == 0, p.stderr
+            for selector, expected in (
+                ("testing", b"new_val"),
+                ("testing.1", b"old_val"),
+                ("testing.2", b"mid_val"),
+                ("testing.3", b"new_val"),
+                ("testing.v2", b"mid_val"),
+            ):
+                p = subprocess.run(
+                    base + ["get", selector, "--raw"],
+                    env=env,
+                    capture_output=True,
+                    timeout=5,
+                )
+                assert p.returncode == 0 and p.stdout == expected, (
+                    selector,
+                    p.returncode,
+                    p.stdout,
+                    p.stderr,
+                )
+            p = subprocess.run(
+                base + ["destroy", "testing.1"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 0, p.stderr
+            p = subprocess.run(
+                base + ["get", "testing.2", "--raw"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 0 and p.stdout == b"mid_val", p.stderr
+            # 非法 key.version 语法与重复版本号应返回退出码 2。
+            p = subprocess.run(
+                base + ["get", "testing.0", "--raw"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 2, p.returncode
+            p = subprocess.run(
+                base + ["get", "testing.2", "3", "--raw"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 2, p.returncode
         c_peer.close()
         c.close()
     finally:
