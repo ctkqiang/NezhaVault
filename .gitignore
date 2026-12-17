@@ -9,3 +9,8 @@ test-vault.log
 *.nezha.tmp
 *.sock
 demo/rust/target/
+demo/dotnet/bin/
+demo/dotnet/obj/
+demo/*/*.class
+demo/pascal/*.o
+demo/pascal/*.ppu

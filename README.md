@@ -184,11 +184,20 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 
 | 语言 | 文件 | 运行示例 |
 | --- | --- | --- |
+| Bash | [`demo/bash/get_secret.sh`](demo/bash/get_secret.sh) | `bash demo/bash/get_secret.sh testing.1` |
+| C | [`demo/c/get_secret.c`](demo/c/get_secret.c) | `cc -O2 demo/c/get_secret.c -o /tmp/nz && /tmp/nz testing.1` |
+| C++ (17) | [`demo/cpp/get_secret.cpp`](demo/cpp/get_secret.cpp) | `c++ -std=c++17 -O2 demo/cpp/get_secret.cpp -o /tmp/nzpp && /tmp/nzpp testing.1` |
 | Dart / Flutter | [`demo/dart/get_secret.dart`](demo/dart/get_secret.dart) | `dart run demo/dart/get_secret.dart testing.1` |
-| JavaScript (Node.js) | [`demo/js/get_secret.mjs`](demo/js/get_secret.mjs) | `node demo/js/get_secret.mjs testing.1` |
-| Ruby | [`demo/ruby/get_secret.rb`](demo/ruby/get_secret.rb) | `ruby demo/ruby/get_secret.rb testing.1` |
+| .NET (C#) | [`demo/dotnet/Program.cs`](demo/dotnet/Program.cs) | `dotnet run --project demo/dotnet -- testing.1` |
+| Erlang / OTP | [`demo/erlang/get_secret.escript`](demo/erlang/get_secret.escript) | `escript demo/erlang/get_secret.escript testing.1` |
 | Go | [`demo/go/main.go`](demo/go/main.go) | `go run ./demo/go testing.1` |
+| Java (16+) | [`demo/java/GetSecret.java`](demo/java/GetSecret.java) | `java demo/java/GetSecret.java testing.1` |
+| JavaScript (Node.js) | [`demo/js/get_secret.mjs`](demo/js/get_secret.mjs) | `node demo/js/get_secret.mjs testing.1` |
+| Pascal (FPC) | [`demo/pascal/get_secret.pas`](demo/pascal/get_secret.pas) | `fpc -O2 demo/pascal/get_secret.pas -o/tmp/nzp && /tmp/nzp testing.1` |
+| Python 3 | [`demo/python/get_secret.py`](demo/python/get_secret.py) | `python3 demo/python/get_secret.py testing.1` |
+| Ruby | [`demo/ruby/get_secret.rb`](demo/ruby/get_secret.rb) | `ruby demo/ruby/get_secret.rb testing.1` |
 | Rust | [`demo/rust/src/main.rs`](demo/rust/src/main.rs) | `cargo run --manifest-path demo/rust/Cargo.toml -- testing.1` |
+| Scala 3 | [`demo/scala/GetSecret.scala`](demo/scala/GetSecret.scala) | `scala demo/scala/GetSecret.scala testing.1` |
 
 运行 `sh demo/run_all.sh` 可在临时隔离密库中一键实测所有已安装语言的 Demo（详见 [`demo/README.md`](demo/README.md)）。
 
@@ -344,7 +353,7 @@ src/sys/               util.s、data.s、globals.s
 tests/test_vault.py    原始套接字集成测试与离线存储/审计检查
 tests/check_docs.py    中文文档存在性与相对链接检查
 tools/nezha-admin/     可选 Go 原始帧调用工具（非核心，不提供 SDK）
-demo/                  多语言零依赖原始帧接入示例（Dart / JS / Ruby / Go / Rust）
+demo/                  14 语言零依赖原始帧接入示例（Bash/C/C++/Dart/.NET/Erlang/Go/Java/JS/Pascal/Python/Ruby/Rust/Scala）
 .github/workflows/     GitHub Actions 持续集成配置
 .gitlab-ci.yml         GitLab CI 配置
 docs/                  架构、协议、状态机、密钥、审计与存储格式文档
