@@ -1,6 +1,7 @@
 // 本模块分配进程级全局状态。
 // 数据段保存文件描述符、配置项、协议暂存状态与审计上下文，BSS 段保存大块状态数组与连接表。
 
+.include "sys.inc"
 .include "nezha.inc"
 
 .section __DATA,__data

@@ -1,6 +1,7 @@
 // Unix 域套接字服务端与单进程 poll 事件循环模块。
 // 该模块负责监听套接字初始化、连接槽管理、变长请求帧累积、请求分派以及响应写回与缓冲区清零。
 
+.include "sys.inc"
 .include "nezha.inc"
 
 .section __TEXT,__text

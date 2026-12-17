@@ -1,6 +1,7 @@
 // AES-256 与 AES-256-GCM 汇编实现模块。
 // 模块包含密钥扩展、ARMv8 AES 指令轮函数、GF(2^128) 乘法、GHASH 以及带 AAD 的认证加解密接口。
 
+.include "sys.inc"
 .include "nezha.inc"
 
 .section __TEXT,__text

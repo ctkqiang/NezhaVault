@@ -1,6 +1,7 @@
 // 追加式哈希链审计日志模块。
 // 该模块负责构造固定头加名称与主体载荷的审计记录、计算 SM3 链式哈希与 HMAC-SM3 标签、持久化写入以及在启动和审计查询时验证整条链。
 
+.include "sys.inc"
 .include "nezha.inc"
 
 .section __TEXT,__text

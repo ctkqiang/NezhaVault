@@ -1,6 +1,7 @@
 // 本模块集中定义密码学标签、存储字段状态字符串与协议套件文本。
 // 所有字符串均为只读常量，由密钥派生、AAD 构造与存储序列化模块引用。
 
+.include "sys.inc"
 .include "nezha.inc"
 
 .section __TEXT,__const

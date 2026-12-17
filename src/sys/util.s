@@ -1,3 +1,4 @@
+.include "sys.inc"
 .include "nezha.inc"
 
 .section __TEXT,__text
