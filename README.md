@@ -178,9 +178,9 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 
 ---
 
-## 多语言零依赖接入示例（`demo/`）
+## 多语言极简接入示例（`demo/`）
 
-无需任何 SDK 或第三方依赖包，团队内不同技术栈的开发者可直接拷贝 [`demo/`](demo/README.md) 中的单文件标准库客户端，同时支持 `testing`（最新活跃值）与 `testing.1` / `testing.2`（指定历史版本）：
+无需任何 SDK 或第三方依赖包，团队内不同技术栈的开发者只需 **3 行代码**调用 `nezha-admin get <key>[.<ver>] --raw`（先执行 `make install`，或通过 `NEZHA_ADMIN_BIN` 指定路径），同时支持 `testing`（最新活跃值）与 `testing.1` / `testing.2`（指定历史版本）：
 
 | 语言 | 文件 | 运行示例 |
 | --- | --- | --- |
@@ -191,7 +191,7 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 | .NET (C#) | [`demo/dotnet/Program.cs`](demo/dotnet/Program.cs) | `dotnet run --project demo/dotnet -- testing.1` |
 | Erlang / OTP | [`demo/erlang/get_secret.escript`](demo/erlang/get_secret.escript) | `escript demo/erlang/get_secret.escript testing.1` |
 | Go | [`demo/go/main.go`](demo/go/main.go) | `go run ./demo/go testing.1` |
-| Java (16+) | [`demo/java/GetSecret.java`](demo/java/GetSecret.java) | `java demo/java/GetSecret.java testing.1` |
+| Java | [`demo/java/GetSecret.java`](demo/java/GetSecret.java) | `java demo/java/GetSecret.java testing.1` |
 | JavaScript (Node.js) | [`demo/js/get_secret.mjs`](demo/js/get_secret.mjs) | `node demo/js/get_secret.mjs testing.1` |
 | Pascal (FPC) | [`demo/pascal/get_secret.pas`](demo/pascal/get_secret.pas) | `fpc -O2 demo/pascal/get_secret.pas -o/tmp/nzp && /tmp/nzp testing.1` |
 | Python 3 | [`demo/python/get_secret.py`](demo/python/get_secret.py) | `python3 demo/python/get_secret.py testing.1` |
@@ -199,7 +199,7 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 | Rust | [`demo/rust/src/main.rs`](demo/rust/src/main.rs) | `cargo run --manifest-path demo/rust/Cargo.toml -- testing.1` |
 | Scala 3 | [`demo/scala/GetSecret.scala`](demo/scala/GetSecret.scala) | `scala demo/scala/GetSecret.scala testing.1` |
 
-运行 `sh demo/run_all.sh` 可在临时隔离密库中一键实测所有已安装语言的 Demo（详见 [`demo/README.md`](demo/README.md)）。
+运行 `sh demo/run_all.sh` 可一键实测全部已安装语言的极简示例；如需零子进程直连原始 `NZV1` 二进制协议，参见 `demo/raw/` 与 [`demo/README.md`](demo/README.md)。
 
 ---
 
