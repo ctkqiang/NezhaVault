@@ -74,7 +74,7 @@ else
 fi
 
 if command -v c++ >/dev/null 2>&1; then
-    c++ -std=c++17 -O2 "$DIR/cpp/get_secret.cpp" -o "$TMP/nezha-demo-cpp"
+    c++ -std=c++17 -O2 "$DIR/cpp/get_secret.cc" -o "$TMP/nezha-demo-cpp"
     run_check "cpp" "$TMP/nezha-demo-cpp"
 else
     printf 'SKIP %-7s  (c++ 未安装)\n' "cpp"

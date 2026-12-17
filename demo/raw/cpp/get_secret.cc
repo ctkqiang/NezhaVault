@@ -2,7 +2,7 @@
 // 仅使用 C++17 与 POSIX 标准头文件，内置 SM3 与 HMAC-SM3。
 //
 // 编译与用法：
-//   c++ -std=c++17 -O2 demo/cpp/get_secret.cpp -o /tmp/nezha-demo-cpp
+//   c++ -std=c++17 -O2 demo/raw/cpp/get_secret.cc -o /tmp/nezha-demo-cpp
 //   /tmp/nezha-demo-cpp testing
 //   /tmp/nezha-demo-cpp testing.1 --raw
 

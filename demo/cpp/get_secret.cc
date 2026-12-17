@@ -1,5 +1,5 @@
 // NezhaVault C++17 极简读取示例（调用 nezha-admin，零依赖，无 shell 注入）。
-// 编译与用法：c++ -std=c++17 -O2 demo/cpp/get_secret.cpp -o /tmp/nzpp && /tmp/nzpp testing.1 [--raw]
+// 编译与用法：c++ -std=c++17 -O2 demo/cpp/get_secret.cc -o /tmp/nzpp && /tmp/nzpp testing.1 [--raw]
 
 #include <cstdlib>
 #include <iostream>

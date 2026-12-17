@@ -223,10 +223,10 @@ if (fork() == 0) {
 }`,
     },
     cpp: {
-      title: "C++17 · demo/cpp/get_secret.cpp",
-      run: "c++ -std=c++17 -O2 demo/cpp/get_secret.cpp -o /tmp/nzpp && /tmp/nzpp testing.1",
-      rawPath: "../demo/raw/cpp/get_secret.cpp",
-      code: `// 见 demo/cpp/get_secret.cpp（fork + pipe + execlp 安全参数传递）
+      title: "C++17 · demo/cpp/get_secret.cc",
+      run: "c++ -std=c++17 -O2 demo/cpp/get_secret.cc -o /tmp/nzpp && /tmp/nzpp testing.1",
+      rawPath: "../demo/raw/cpp/get_secret.cc",
+      code: `// 见 demo/cpp/get_secret.cc（fork + pipe + execlp 安全参数传递）
 std::string latest = get_secret("testing");
 std::string legacy = get_secret("testing.1");`,
     },

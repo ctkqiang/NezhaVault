@@ -177,7 +177,7 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 | --- | --- | --- |
 | Bash | [`demo/bash/get_secret.sh`](demo/bash/get_secret.sh) | `bash demo/bash/get_secret.sh testing.1` |
 | C | [`demo/c/get_secret.c`](demo/c/get_secret.c) | `cc -O2 demo/c/get_secret.c -o /tmp/nz && /tmp/nz testing.1` |
-| C++ (17) | [`demo/cpp/get_secret.cpp`](demo/cpp/get_secret.cpp) | `c++ -std=c++17 -O2 demo/cpp/get_secret.cpp -o /tmp/nzpp && /tmp/nzpp testing.1` |
+| C++ (17) | [`demo/cpp/get_secret.cc`](demo/cpp/get_secret.cc) | `c++ -std=c++17 -O2 demo/cpp/get_secret.cc -o /tmp/nzpp && /tmp/nzpp testing.1` |
 | Dart / Flutter | [`demo/dart/get_secret.dart`](demo/dart/get_secret.dart) | `dart run demo/dart/get_secret.dart testing.1` |
 | .NET (C#) | [`demo/dotnet/Program.cs`](demo/dotnet/Program.cs) | `dotnet run --project demo/dotnet -- testing.1` |
 | Erlang / OTP | [`demo/erlang/get_secret.escript`](demo/erlang/get_secret.escript) | `escript demo/erlang/get_secret.escript testing.1` |
