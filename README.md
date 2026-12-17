@@ -5,7 +5,8 @@
 <p align="center">
   <a href="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml"><img src="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://gitlab.com/ctkqiang/NezhaVault/-/pipelines"><img src="https://gitlab.com/ctkqiang/NezhaVault/badges/main/pipeline.svg" alt="GitLab CI"></a>
-  <a href="https://ctkqiang.github.io/NezhaVault/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-C8232C?style=flat" alt="Docs"></a>
+  <a href="https://ctkqiang.github.io/NezhaVault/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-C8232C?style=flat" alt="GitHub Pages"></a>
+  <a href="https://ctkqiang.gitlab.io/NezhaVault/"><img src="https://img.shields.io/badge/Docs-GitLab%20Pages-D4A359?style=flat" alt="GitLab Pages"></a>
 </p>
 
 <p align="center">
@@ -218,7 +219,7 @@ make help       # 查看全部构建目标
 
 ## 测试与验证报告
 
-完整交互式 HTML 文档与全量测试矩阵见 GitHub Pages 文档站：**[https://ctkqiang.github.io/NezhaVault/](https://ctkqiang.github.io/NezhaVault/)**（源码位于 [`docs/index.html`](docs/index.html)，开启 GitHub Pages 选择 `GitHub Actions` 或 `main /docs` 即可发布）。
+完整交互式 HTML 文档与全量测试矩阵见在线文档站：**[GitHub Pages](https://ctkqiang.github.io/NezhaVault/)** · **[GitLab Pages](https://ctkqiang.gitlab.io/NezhaVault/)**（源码位于 [`docs/index.html`](docs/index.html)，推送 `main` 时由 GitHub Actions 与 GitLab Pages 双端自动部署）。
 
 以下为 Apple Silicon (`arm64` macOS) 实测结果汇总：
 
@@ -239,12 +240,20 @@ make help       # 查看全部构建目标
   <img src="docs/assets/carbon-demo.svg" alt="make demo 5步端到端演示实测输出" width="880">
 </p>
 
-## 持续集成
+## 持续集成、双端文档站与自动发布
 
-| 平台 | 配置文件 | 运行环境 | 检查内容 |
+| 平台 | 配置文件 | 运行环境 | 自动化能力 |
 | --- | --- | --- | --- |
-| GitHub Actions | `.github/workflows/ci.yml` | `macos-26`（arm64）与 `ubuntu-latest` | AArch64 汇编核心构建、arm64 Mach-O 产物校验、`selftest`、Go 工具校验、原始套接字集成测试、中文文档与脚本检查 |
-| GitLab CI | `.gitlab-ci.yml` | 默认 Linux 共享 Runner（无需特殊标签）；设置 `MACOS_RUNNER_TAG` 后启用 macOS Runner | 默认自动执行中文文档、脚本语法与 Go 工具静态检查/交叉编译；配置 macOS Runner 后自动执行完整汇编构建与集成测试 |
+| GitHub Actions | `.github/workflows/ci.yml`<br>`.github/workflows/pages.yml`<br>`.github/workflows/release.yml` | `macos-26`（arm64）与 `ubuntu-latest` | 汇编核心构建与 17 项集成测试、自动发布 **GitHub Pages**（`docs/`）、推送 `v*` 标签自动发布 **GitHub Release**（macOS 完整套件 + 4 平台 CLI + `SHA256SUMS.txt`） |
+| GitLab CI | `.gitlab-ci.yml` | 默认 Linux 共享 Runner（无需特殊标签）；设置 `MACOS_RUNNER_TAG` 后启用 macOS Runner | 文档/脚本/Go 静态检查、自动发布 **GitLab Pages**（`docs/` → `public/`）、推送 `v*` 标签自动上传 Package Registry 并创建 **GitLab Release**（4 平台 CLI + `SHA256SUMS.txt`，配置 macOS Runner 后自动附加汇编核心完整套件） |
+
+双端同步发版命令：
+
+```sh
+git tag -a v1.0.0 -m "NezhaVault v1.0.0"
+git push origin main v1.0.0
+git push gitlab main v1.0.0
+```
 
 核心依赖 Darwin 系统调用与 ARMv8 AES 指令，因此在 GitHub Actions 上直接运行完整 arm64 macOS 测试；GitLab CI 默认使用无需特殊标签的共享 Linux Runner（不会因缺少 macOS Runner 而卡死），若仓库配置了自托管或付费 macOS Runner，只需在 GitLab **Settings → CI/CD → Variables** 添加 `MACOS_RUNNER_TAG` 即可自动启用汇编作业。
 

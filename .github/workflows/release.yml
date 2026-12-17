@@ -1,0 +1,117 @@
+# GitHub Actions 自动化发布流水线：推送 v* 版本标签（例如 v1.0.0）时自动执行。
+# 在 macos-26 (arm64) 上构建并测试 AArch64 汇编核心，同时交叉编译 4 平台 nezha-admin CLI，
+# 生成压缩包与 SHA256SUMS.txt 后自动发布到 GitHub Releases。
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "手动发布标签名（例如 v1.0.0，留空则使用当前 ref 名）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: build & release (macos-26 arm64 + 4-platform CLI)
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 确定发布标签
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Publishing release: ${TAG}"
+
+      - name: 构建核心、交叉编译 CLI 并运行全量测试
+        shell: bash
+        run: |
+          set -euo pipefail
+          make clean
+          make build
+          make lint
+          make test
+          make cross
+
+      - name: 打包发布产物与 SHA256 校验文件
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          rm -rf release-dist
+          mkdir -p release-dist
+
+          # 1. macOS arm64 完整套件（汇编核心 + CLI + ./nezha 入口）
+          pkg_full="release-dist/nezha-vault-${TAG}-darwin-arm64"
+          mkdir -p "$pkg_full"
+          cp build/nezha-vault build/nezha-admin nezha README.md "$pkg_full/"
+          chmod +x "$pkg_full/nezha-vault" "$pkg_full/nezha-admin" "$pkg_full/nezha"
+          tar -czf "release-dist/nezha-vault-${TAG}-darwin-arm64.tar.gz" -C release-dist "nezha-vault-${TAG}-darwin-arm64"
+          rm -rf "$pkg_full"
+
+          # 2. 四平台 nezha-admin CLI 独立包
+          for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do
+            pkg="release-dist/nezha-admin-${TAG}-${target}"
+            mkdir -p "$pkg"
+            cp "build/dist/nezha-admin-${target}" "$pkg/nezha-admin"
+            cp nezha README.md "$pkg/"
+            chmod +x "$pkg/nezha-admin" "$pkg/nezha"
+            tar -czf "release-dist/nezha-admin-${TAG}-${target}.tar.gz" -C release-dist "nezha-admin-${TAG}-${target}"
+            rm -rf "$pkg"
+          done
+
+          (cd release-dist && shasum -a 256 *.tar.gz > SHA256SUMS.txt)
+          ls -lh release-dist/
+          cat release-dist/SHA256SUMS.txt
+
+      - name: 创建或更新 GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<EOF
+          ## 哪吒密库 (NezhaVault) ${TAG}
+
+          ### 发布产物
+          - \`nezha-vault-${TAG}-darwin-arm64.tar.gz\` — Apple Silicon (arm64 macOS) 完整套件（\`nezha-vault\` 汇编核心 + \`nezha-admin\` + \`nezha\`）
+          - \`nezha-admin-${TAG}-darwin-arm64.tar.gz\` — macOS arm64 命令行客户端
+          - \`nezha-admin-${TAG}-darwin-amd64.tar.gz\` — macOS amd64 命令行客户端
+          - \`nezha-admin-${TAG}-linux-arm64.tar.gz\` — Linux arm64 命令行客户端
+          - \`nezha-admin-${TAG}-linux-amd64.tar.gz\` — Linux amd64 命令行客户端
+          - \`SHA256SUMS.txt\` — 全部产物 SHA-256 校验和
+
+          ### 文档与测试报告
+          - GitHub Pages: https://ctkqiang.github.io/NezhaVault/
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-dist/*.tar.gz release-dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" release-dist/*.tar.gz release-dist/SHA256SUMS.txt \
+              --title "哪吒密库 NezhaVault ${TAG}" \
+              --notes "$NOTES" \
+              --generate-notes
+          fi
