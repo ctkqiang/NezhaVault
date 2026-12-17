@@ -1,19 +1,19 @@
-# NezhaVault（哪吒密库）构建脚本
-#
-# 用法:
-#   make            构建 build/nezha-vault（如已安装 Go 则同时构建 build/nezha-admin）
-#   make vault      仅构建 AArch64 汇编核心 build/nezha-vault
-#   make admin      仅构建 Go 命令行工具 build/nezha-admin
-#   make test       运行密码学自检与原始 Unix 套接字集成测试
-#   make check      运行全部测试与中文文档检查
-#   make clean      清理 build/ 构建产物
-#   make VERBOSE=1  打印完整编译与链接命令
+# NezhaVault（哪吒密库）Makefile
+
+SHELL := /bin/sh
+MAKEFLAGS += --no-print-directory
+.DELETE_ON_ERROR:
 
 ifeq ($(origin CC),default)
 CC := clang
 endif
+
+UNAME_S   := $(shell uname -s)
+UNAME_M   := $(shell uname -m)
 ARCH      ?= arm64
 MACOS_MIN ?= 14.0
+PREFIX    ?= $(HOME)/.local
+BINDIR    := $(PREFIX)/bin
 VERBOSE   ?= 0
 
 BUILD     := build
@@ -25,26 +25,36 @@ LDFLAGS   := -arch $(ARCH) -mmacosx-version-min=$(MACOS_MIN) -nostartfiles -Wl,-
 
 SRCS      := $(sort $(wildcard src/*/*.s))
 OBJS      := $(patsubst src/%.s,$(BUILD)/obj/%.o,$(SRCS))
+INCS      := src/common/sys.inc src/common/nezha.inc
 GO_SRCS   := $(wildcard tools/nezha-admin/*.go) tools/nezha-admin/go.mod
 HAS_GO    := $(shell command -v go >/dev/null 2>&1 && echo 1 || echo 0)
 
 Q := $(if $(filter 1,$(VERBOSE)),,@)
 
 .DEFAULT_GOAL := build
-.PHONY: all build vault admin go-tool selftest test docs-check check clean help
+.PHONY: all build rebuild vault admin go-tool selftest test lint docs-check check install uninstall clean info help
 
 all: build
 
-build: $(VAULT_BIN) $(if $(filter 1,$(HAS_GO)),$(ADMIN_BIN))
-	@echo "ready: $(VAULT_BIN)$(if $(filter 1,$(HAS_GO)), $(ADMIN_BIN))"
+build: $(VAULT_BIN) $(if $(filter 1,$(HAS_GO)),$(ADMIN_BIN)) ## 构建汇编核心（已安装 Go 时同时构建 nezha-admin）
+	@ls -lh $(VAULT_BIN) $(if $(filter 1,$(HAS_GO)),$(ADMIN_BIN))
 
-vault: $(VAULT_BIN)
-	@echo "ready: $(VAULT_BIN)"
+rebuild: clean build ## 清理后完整重新构建
 
-admin go-tool: $(ADMIN_BIN)
-	@echo "ready: $(ADMIN_BIN)"
+vault: $(VAULT_BIN) ## 仅构建 AArch64 汇编核心 build/nezha-vault
+	@ls -lh $(VAULT_BIN)
 
-$(BUILD)/obj/%.o: src/%.s src/common/sys.inc src/common/nezha.inc
+admin: $(ADMIN_BIN) ## 仅构建 Go 命令行工具 build/nezha-admin
+	@ls -lh $(ADMIN_BIN)
+
+go-tool: admin
+
+$(BUILD)/obj/%.o: src/%.s $(INCS)
+	@if [ "$(UNAME_S)" != "Darwin" ] || [ "$(UNAME_M)" != "arm64" ]; then \
+		echo "error: nezha-vault assembly core requires macOS arm64 (current: $(UNAME_S)/$(UNAME_M))" >&2; \
+		echo "hint: run 'make admin' or 'make lint' on other platforms" >&2; \
+		exit 1; \
+	fi
 	@mkdir -p $(dir $@)
 	$(if $(filter 1,$(VERBOSE)),,@echo "AS  $<")
 	$(Q)$(CC) $(ASFLAGS) $< -o $@
@@ -55,34 +65,62 @@ $(VAULT_BIN): $(OBJS)
 	$(Q)$(CC) $(LDFLAGS) -o $@ $(OBJS)
 
 $(ADMIN_BIN): $(GO_SRCS)
+	@if [ "$(HAS_GO)" != "1" ]; then \
+		echo "error: 'go' not found in PATH; install Go to build nezha-admin" >&2; \
+		exit 1; \
+	fi
 	@mkdir -p $(BUILD)
 	$(if $(filter 1,$(VERBOSE)),,@echo "GO  $@")
-	$(Q)cd tools/nezha-admin && go build -o ../../$@ .
+	$(Q)cd tools/nezha-admin && CGO_ENABLED=0 go build -trimpath -o ../../$@ .
 
-selftest: $(VAULT_BIN)
+selftest: $(VAULT_BIN) ## 运行内置 SM3 / HMAC-SM3 / AES-256-GCM 向量自检
 	$(Q)$(VAULT_BIN) selftest
 
-test: $(VAULT_BIN)
+test: build ## 运行自检与完整原始 Unix 套接字集成测试
 	$(Q)$(VAULT_BIN) selftest
 	$(Q)python3 tests/test_vault.py
 
-docs-check:
+docs-check: ## 检查中文文档存在性与相对链接
 	$(Q)python3 tests/check_docs.py
 
-check: test docs-check
+lint: docs-check ## 运行文档、脚本、Python 语法与 Go 格式/静态检查
+	$(Q)sh -n nezha
+	$(Q)python3 -m py_compile tests/test_vault.py tests/check_docs.py
+	@if [ "$(HAS_GO)" = "1" ]; then \
+		cd tools/nezha-admin && \
+		unfmt="$$(gofmt -l .)" && \
+		if [ -n "$$unfmt" ]; then echo "unformatted Go files: $$unfmt" >&2; exit 1; fi && \
+		go vet ./...; \
+	fi
+	@echo "lint=ok"
 
-clean:
+check: lint test ## 运行全部静态检查与集成测试
+
+install: build ## 安装二进制与 nezha 入口到 $(PREFIX)/bin（默认 ~/.local/bin）
+	@mkdir -p "$(BINDIR)"
+	$(Q)install -m 0755 $(VAULT_BIN) "$(BINDIR)/nezha-vault"
+	@if [ -x "$(ADMIN_BIN)" ]; then install -m 0755 $(ADMIN_BIN) "$(BINDIR)/nezha-admin"; fi
+	$(Q)install -m 0755 nezha "$(BINDIR)/nezha"
+	@echo "installed to $(BINDIR)/"
+
+uninstall: ## 从 $(PREFIX)/bin 卸载已安装的二进制与 nezha 入口
+	$(Q)rm -f "$(BINDIR)/nezha-vault" "$(BINDIR)/nezha-admin" "$(BINDIR)/nezha"
+	@echo "uninstalled from $(BINDIR)/"
+
+clean: ## 删除 build/ 构建产物
 	$(Q)rm -rf $(BUILD)
 	@echo "cleaned $(BUILD)/"
 
-help:
-	@echo "NezhaVault Makefile targets:"
-	@echo "  make / make build   构建汇编核心（及已安装 Go 时的 nezha-admin）"
-	@echo "  make vault          仅构建 build/nezha-vault（AArch64 汇编核心）"
-	@echo "  make admin          仅构建 build/nezha-admin（可选 Go 调用工具）"
-	@echo "  make selftest       运行内置密码学向量自检"
-	@echo "  make test           运行自检 + 原始 Unix 套接字集成测试"
-	@echo "  make docs-check     检查中文文档与相对链接"
-	@echo "  make check          运行 test + docs-check"
-	@echo "  make clean          删除 build/ 目录"
-	@echo "  选项: VERBOSE=1 打印完整命令 | MACOS_MIN=14.0 指定最低 macOS 版本"
+info: ## 显示当前工具链与构建配置
+	@echo "OS/Arch:    $(UNAME_S)/$(UNAME_M) (target: $(ARCH), min macOS: $(MACOS_MIN))"
+	@echo "CC:         $(CC)"
+	@echo "Go:         $(if $(filter 1,$(HAS_GO)),$(shell go version),not installed)"
+	@echo "ASM files:  $(words $(SRCS))"
+	@echo "Install to: $(BINDIR)"
+
+help: ## 显示帮助信息
+	@echo "NezhaVault Makefile"
+	@echo ""
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  make %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@echo ""
+	@echo "变量: VERBOSE=1 | MACOS_MIN=14.0 | PREFIX=~/.local | CC=clang"

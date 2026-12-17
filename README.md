@@ -59,13 +59,16 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 make            # 构建 build/nezha-vault（如已安装 Go 则同时构建 build/nezha-admin）
 make vault      # 仅构建 build/nezha-vault（AArch64 汇编核心）
 make admin      # 仅构建 build/nezha-admin（可选 Go 调用工具）
+make install    # 安装 nezha / nezha-vault / nezha-admin 到 ~/.local/bin（支持 PREFIX=...）
+make lint       # 运行文档、脚本、Python 与 Go 格式/静态检查
 make test       # 运行密码学自检与原始套接字集成测试
-make check      # 运行全部测试与中文文档检查
+make check      # 运行 lint + test
 make clean      # 删除 build/ 目录
+make info       # 显示工具链与目标配置
 make help       # 查看全部构建目标
 ```
 
-支持的 `make` 选项：`VERBOSE=1`（打印完整编译与链接命令）、`MACOS_MIN=14.0`（最低目标 macOS 版本）。
+支持的 `make` 选项：`VERBOSE=1`、`MACOS_MIN=14.0`、`PREFIX=~/.local`、`CC=clang`。
 
 ## 持续集成
 

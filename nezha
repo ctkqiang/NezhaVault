@@ -7,8 +7,13 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-VAULT_BIN="$ROOT/build/nezha-vault"
-ADMIN_BIN="$ROOT/build/nezha-admin"
+if [ -x "$ROOT/build/nezha-vault" ] || [ -f "$ROOT/Makefile" ]; then
+    VAULT_BIN="$ROOT/build/nezha-vault"
+    ADMIN_BIN="$ROOT/build/nezha-admin"
+else
+    VAULT_BIN="${NEZHA_VAULT_BIN:-$(command -v nezha-vault 2>/dev/null || printf '%s' "$ROOT/nezha-vault")}"
+    ADMIN_BIN="${NEZHA_ADMIN_BIN:-$(command -v nezha-admin 2>/dev/null || printf '%s' "$ROOT/nezha-admin")}"
+fi
 
 NEZHA_HOME="${NEZHA_HOME:-$HOME/.nezha}"
 STORE="$NEZHA_HOME/store.nezha"
