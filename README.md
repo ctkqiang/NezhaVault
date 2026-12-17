@@ -28,17 +28,39 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 
 ---
 
-## 构建
+## 快速开始（3 步上手）
 
-环境要求：arm64 架构 macOS、`clang`、`make`、`python3`（仅测试使用）。
-构建与运行仓库不需要任何第三方依赖包。
+环境要求：Apple Silicon（arm64）macOS、`clang`、`make`（可选 `go` 用于 `./nezha` 管理命令、`python3` 仅测试使用）。
 
 ```sh
-make build      # 构建 build/nezha-vault
-make check      # 运行自检与原始套接字集成测试
+# 1. 构建汇编核心与命令行工具
+./nezha build
+
+# 2. 初始化密库并在后台启动服务（凭据自动以 0600 保存到 ~/.nezha/admin.env）
+./nezha init
+./nezha start
+
+# 3. 写入、读取、检查秘密与签发开发者能力
+./nezha put api_key "sk-live-1234"
+./nezha get api_key
+./nezha inspect api_key
+./nezha cap-issue worker1 read,inspect,list prod_
+./nezha audit
+./nezha stop
+```
+
+所有数据默认存放在 `~/.nezha/`（可通过 `NEZHA_HOME` 指定目录）。
+
+---
+
+## 构建与常用命令
+
+```sh
+make build      # 构建 build/nezha-vault（AArch64 汇编核心）
+make go-tool    # 可选：构建 Go 原始帧调用工具 build/nezha-admin
+make check      # 运行密码学自检与原始套接字集成测试
 make docs-check # 检查中文文档存在性与相对链接
-make go-tool    # 可选：构建 Go 原始帧调用工具到 build/nezha-admin
-make help       # 列出构建与检查目标
+make help       # 列出全部构建目标
 ```
 
 支持的 `make` 选项：
@@ -47,36 +69,31 @@ make help       # 列出构建与检查目标
 | --- | --- |
 | `VERBOSE=1` | 输出完整编译与链接命令，而不是简短标签 |
 | `NO_COLOR=1` | 关闭终端彩色输出 |
+| `MACOS_MIN=14.0` | 指定最低目标 macOS 版本（默认 `14.0`） |
 
 ## 持续集成
 
-仓库同时提供 GitHub Actions 与 GitLab CI，检查范围保持一致：
-
 | 平台 | 配置文件 | 运行环境 | 检查内容 |
 | --- | --- | --- | --- |
-| GitHub Actions | `.github/workflows/ci.yml` | `macos-26`（arm64）与 `ubuntu-latest` | AArch64 汇编核心构建、arm64 Mach-O 产物校验、`selftest`、原始套接字集成测试、中文文档检查 |
-| GitLab CI | `.gitlab-ci.yml` | `saas-macos-medium-m1` + `macos-26-xcode-26` 与 Linux 容器 | 同上 |
+| GitHub Actions | `.github/workflows/ci.yml` | `macos-26`（arm64）与 `ubuntu-latest` | AArch64 汇编核心构建、arm64 Mach-O 产物校验、`selftest`、Go 工具校验、原始套接字集成测试、中文文档与脚本检查 |
+| GitLab CI | `.gitlab-ci.yml` | 默认 Linux 共享 Runner（无需特殊标签）；设置 `MACOS_RUNNER_TAG` 后启用 macOS Runner | 默认自动执行中文文档、脚本语法与 Go 工具静态检查/交叉编译；配置 macOS Runner 后自动执行完整汇编构建与集成测试 |
 
-核心依赖 Darwin 系统调用与 ARMv8 AES 指令，因此两个平台的汇编构建、自检与集成测试都在 arm64 macOS 运行器上执行；
-中文文档检查在 Linux 环境中完成。可选的 Go 调用工具不参与核心流水线，核心不依赖 Go 工具链。
+核心依赖 Darwin 系统调用与 ARMv8 AES 指令，因此在 GitHub Actions 上直接运行完整 arm64 macOS 测试；GitLab CI 默认使用无需特殊标签的共享 Linux Runner（不会因缺少 macOS Runner 而卡死），若仓库配置了自托管或付费 macOS Runner，只需在 GitLab **Settings → CI/CD → Variables** 添加 `MACOS_RUNNER_TAG` 即可自动启用汇编作业。
 
-## 快速开始
+## 直接调用底层二进制（进阶）
 
-安装初始化（终端交互输入口令，行为类似 ssh，关闭回显并要求确认）：
+如果不需要 `./nezha` 包装脚本，也可以直接运行汇编核心 `build/nezha-vault`：
 
 ```sh
+# 交互初始化（关闭回显并二次确认）
 ./build/nezha-vault init --store store.nezha --iterations 200000
-```
 
-也可以从文件描述符读取口令进行非交互初始化：
-
-```sh
+# 或非交互初始化（从文件描述符读取口令）
 printf 'correct horse battery staple\n' | \
   ./build/nezha-vault init --store store.nezha --passphrase-fd 0
 ```
 
-`init` 会输出一次性管理员能力凭据。密钥为 32 字节原始随机数，以 64 位小写十六进制字符显示；
-使用前必须解码为原始字节，再作为 HMAC-SM3 密钥：
+`init` 会输出一次性管理员能力凭据（32 字节原始随机数以 64 位小写十六进制显示，作为 HMAC-SM3 密钥前需解码为原始字节）：
 
 ```text
 vault=default
@@ -84,21 +101,15 @@ admin_cap_id=0123456789abcdef
 admin_cap_key=<64 hex characters>
 ```
 
-启动服务：
+启动服务与密码学自检：
 
 ```sh
 exec 3<passphrase.txt
 ./build/nezha-vault serve --store store.nezha --socket nezha.sock --passphrase-fd 3
-```
-
-未提供 `--passphrase-fd` 时，`serve` 会在终端提示输入口令。
-套接字权限以 `0600` 创建；`store.nezha` 是文本键值文件，审计日志为 `store.nezha.audit`。
-
-无需启动服务即可检查密码学测试向量：
-
-```sh
 ./build/nezha-vault selftest
 ```
+
+未提供 `--passphrase-fd` 时，`serve` 会在终端提示输入口令。套接字权限以 `0600` 创建，`store.nezha` 为文本键值文件，`store.nezha.audit` 为哈希链审计日志。
 
 ## 命令行摘要
 
@@ -177,6 +188,7 @@ exec 3<passphrase.txt
 ## 仓库布局
 
 ```text
+nezha                  极简一键命令行入口（build/init/start/stop/put/get/audit）
 src/common/            共享 Darwin 常量（sys.inc）与产品常量（nezha.inc）
 src/cli/main.s         程序入口、选项分派、输出辅助与密码学自检
 src/crypto/            sm3.s、kdf.s、aes.s、keys.s
@@ -202,7 +214,10 @@ docs/                  架构、协议、状态机、密钥、审计与存储格
 
 ```sh
 make go-tool
-./build/nezha-admin --socket nezha.sock --admin-id <id> --admin-key <64hex> get --name api_key
+# 自动读取 ~/.nezha/admin.env，也支持环境变量或显式参数
+./build/nezha-admin get api_key
+./build/nezha-admin put api_key "sk-live-1234"
+./build/nezha-admin cap-issue worker1 read,inspect,list prod_
 ```
 
 ## 限制（核心编译期配置）

@@ -13,6 +13,7 @@ import (
 	"math/bits"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -375,27 +376,100 @@ func dumpTLVs(w io.Writer, tlvs []tlvPair, indent string) {
 func usage() {
 	fmt.Fprintf(os.Stderr, `nezha-admin: raw-frame Go caller for NezhaVault
 usage: nezha-admin [--socket PATH] [--admin-id ID] [--admin-key HEX] [--dev DEV_ID] [--verbose] <command> [args]
-env:   NEZHA_ADMIN_ID, NEZHA_ADMIN_KEY (recommended over CLI flags)
-commands:
+env:   NEZHA_SOCKET, NEZHA_ADMIN_ID, NEZHA_ADMIN_KEY (or auto-loaded from $NEZHA_ENV / ~/.nezha/admin.env)
+commands (flags or positional shorthand both work):
   hello
-  put --name N --value V [--cas N]
-  get --name N [--version V] [--raw]
-  inspect --name N
-  list [--prefix P]
-  deprecate --name N --version V
-  activate --name N --version V
-  revoke --name N --version V
-  destroy --name N [--version V]
-  cap-issue --dev D --scopes HEX [--expires UNIX] [--prefix P]
-  cap-list [--dev D]
-  cap-revoke --cap-id ID
-  cap-rotate --cap-id ID
-  cap-inspect --cap-id ID
+  put <name> <value>              | put --name N --value V [--cas N]
+  get <name> [version]            | get --name N [--version V] [--raw]
+  inspect <name>                  | inspect --name N
+  list [prefix]                   | list [--prefix P]
+  deprecate <name> <version>      | deprecate --name N --version V
+  activate <name> <version>       | activate --name N --version V
+  revoke <name> <version>         | revoke --name N --version V
+  destroy <name> [version]        | destroy --name N [--version V]
+  cap-issue <dev> <scopes> [pref] | cap-issue --dev D --scopes read,list|HEX [--expires UNIX] [--prefix P]
+  cap-list [dev]                  | cap-list [--dev D]
+  cap-revoke <cap_id>             | cap-revoke --cap-id ID
+  cap-rotate <cap_id>             | cap-rotate --cap-id ID
+  cap-inspect <cap_id>            | cap-inspect --cap-id ID
   audit-head
   audit-verify
   audit-tail [--from SEQ] [--count N]
   shutdown
 `)
+}
+
+// 从 key=value 文件加载默认配置（例如 ~/.nezha/admin.env）。
+func loadEnvFile(path string) map[string]string {
+	out := make(map[string]string)
+	if path == "" {
+		return out
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		out[k] = v
+	}
+	return out
+}
+
+// 支持十六进制权限掩码（0x0007 / 0007）或逗号分隔的易读权限名（如 read,inspect,list 或 all）。
+func parseScopes(spec string) (uint32, error) {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return 0, errors.New("empty scopes")
+	}
+	named := map[string]uint32{
+		"read":          0x0001,
+		"inspect":       0x0002,
+		"list":          0x0004,
+		"write":         0x0008,
+		"deprecate":     0x0010,
+		"activate":      0x0020,
+		"revoke":        0x0040,
+		"destroy":       0x0080,
+		"deprecated_ok": 0x0100,
+		"cap_manage":    0x0200,
+		"audit_read":    0x0400,
+		"all":           0x07ff,
+	}
+	if strings.Contains(spec, ",") || named[strings.ToLower(spec)] != 0 {
+		var mask uint32
+		for _, tok := range strings.Split(spec, ",") {
+			tok = strings.ToLower(strings.TrimSpace(tok))
+			if tok == "" {
+				continue
+			}
+			bit, ok := named[tok]
+			if !ok {
+				return 0, fmt.Errorf("unknown scope name %q", tok)
+			}
+			mask |= bit
+		}
+		if mask == 0 {
+			return 0, errors.New("scopes mask is zero")
+		}
+		return mask, nil
+	}
+	clean := strings.TrimPrefix(strings.TrimPrefix(spec, "0x"), "0X")
+	sc, err := strconv.ParseUint(clean, 16, 32)
+	if err != nil {
+		return 0, err
+	}
+	return uint32(sc), nil
 }
 
 // 收集已通过 flag.FlagSet 解析并显式设置的标志名集合。
@@ -415,12 +489,52 @@ func requireUint32(name string, v uint64) uint32 {
 	return uint32(v)
 }
 
+// 将子命令参数中的标志移到位置参数之前，使 "get api_key --raw" 与 "get --raw api_key" 都能正常解析。
+func reorderFlags(args []string, boolFlags map[string]bool) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flags = append(flags, a)
+			name := strings.TrimLeft(a, "-")
+			if !strings.Contains(a, "=") && !boolFlags[name] && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		pos = append(pos, a)
+	}
+	return append(flags, pos...)
+}
+
 // 解析全局命令行参数与子命令参数，建立 Unix 套接字连接并调用对应协议操作。
 // 支持 hello、秘密读写与状态操作、能力管理、审计查询及优雅关闭等命令。
 func main() {
-	socketPath := "nezha.sock"
-	adminID := os.Getenv("NEZHA_ADMIN_ID")
-	adminKeyHex := os.Getenv("NEZHA_ADMIN_KEY")
+	envPath := os.Getenv("NEZHA_ENV")
+	if envPath == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			envPath = filepath.Join(home, ".nezha", "admin.env")
+		}
+	}
+	fileEnv := loadEnvFile(envPath)
+	getDefault := func(key, fallback string) string {
+		if v := os.Getenv(key); v != "" {
+			return v
+		}
+		if v := fileEnv[key]; v != "" {
+			return v
+		}
+		return fallback
+	}
+
+	socketPath := getDefault("NEZHA_SOCKET", "nezha.sock")
+	adminID := getDefault("NEZHA_ADMIN_ID", "")
+	adminKeyHex := getDefault("NEZHA_ADMIN_KEY", "")
 	devPrincipal := os.Getenv("NEZHA_DEV_ID")
 	verbose := false
 
@@ -450,7 +564,7 @@ func main() {
 		os.Exit(0)
 	}
 	if cmd != "hello" && (adminID == "" || adminKeyHex == "") {
-		fmt.Fprintln(os.Stderr, "admin-id and admin-key are required for this command (or set NEZHA_ADMIN_ID / NEZHA_ADMIN_KEY)")
+		fmt.Fprintln(os.Stderr, "admin-id and admin-key are required (run ./nezha init or set NEZHA_ADMIN_ID / NEZHA_ADMIN_KEY)")
 		os.Exit(2)
 	}
 	key, err := hex.DecodeString(adminKeyHex)
@@ -478,10 +592,18 @@ func main() {
 		sub.StringVar(&name, "name", "", "")
 		sub.StringVar(&value, "value", "", "")
 		sub.Uint64Var(&expected, "cas", 0, "")
-		sub.Parse(rest)
+		sub.Parse(reorderFlags(rest, nil))
 		seen := visitedFlags(sub)
+		pos := sub.Args()
+		if name == "" && len(pos) >= 1 {
+			name = pos[0]
+		}
+		if !seen["value"] && len(pos) >= 2 {
+			value = pos[1]
+			seen["value"] = true
+		}
 		if name == "" || !seen["value"] {
-			fmt.Fprintln(os.Stderr, "put requires --name and --value")
+			fmt.Fprintln(os.Stderr, "put requires <name> <value> or --name and --value")
 			os.Exit(2)
 		}
 		op = opSecretPut
@@ -495,10 +617,23 @@ func main() {
 		sub.StringVar(&name, "name", "", "")
 		sub.Uint64Var(&version, "version", 0, "")
 		sub.BoolVar(&rawOutput, "raw", false, "")
-		sub.Parse(rest)
+		sub.Parse(reorderFlags(rest, map[string]bool{"raw": true}))
 		seen := visitedFlags(sub)
+		pos := sub.Args()
+		if name == "" && len(pos) >= 1 {
+			name = pos[0]
+		}
+		if !seen["version"] && len(pos) >= 2 {
+			v, err := strconv.ParseUint(pos[1], 10, 32)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "bad version:", err)
+				os.Exit(2)
+			}
+			version = v
+			seen["version"] = true
+		}
 		if name == "" {
-			fmt.Fprintln(os.Stderr, "get requires --name")
+			fmt.Fprintln(os.Stderr, "get requires <name> or --name")
 			os.Exit(2)
 		}
 		op = opSecretGet
@@ -510,8 +645,11 @@ func main() {
 	case "inspect":
 		sub.StringVar(&name, "name", "", "")
 		sub.Parse(rest)
+		if name == "" && len(sub.Args()) >= 1 {
+			name = sub.Args()[0]
+		}
 		if name == "" {
-			fmt.Fprintln(os.Stderr, "inspect requires --name")
+			fmt.Fprintln(os.Stderr, "inspect requires <name> or --name")
 			os.Exit(2)
 		}
 		op = opSecretInspect
@@ -520,6 +658,10 @@ func main() {
 		sub.StringVar(&prefix, "prefix", "", "")
 		sub.Parse(rest)
 		seen := visitedFlags(sub)
+		if !seen["prefix"] && len(sub.Args()) >= 1 {
+			prefix = sub.Args()[0]
+			seen["prefix"] = true
+		}
 		op = opSecretList
 		if seen["prefix"] {
 			body = append(body, tlv(tagNamePrefix, []byte(prefix))...)
@@ -529,8 +671,21 @@ func main() {
 		sub.Uint64Var(&version, "version", 0, "")
 		sub.Parse(rest)
 		seen := visitedFlags(sub)
+		pos := sub.Args()
+		if name == "" && len(pos) >= 1 {
+			name = pos[0]
+		}
+		if !seen["version"] && len(pos) >= 2 {
+			v, err := strconv.ParseUint(pos[1], 10, 32)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "bad version:", err)
+				os.Exit(2)
+			}
+			version = v
+			seen["version"] = true
+		}
 		if name == "" || !seen["version"] {
-			fmt.Fprintf(os.Stderr, "%s requires --name and --version\n", cmd)
+			fmt.Fprintf(os.Stderr, "%s requires <name> <version> or --name and --version\n", cmd)
 			os.Exit(2)
 		}
 		body = append(body, tlv(tagName, []byte(name))...)
@@ -548,8 +703,21 @@ func main() {
 		sub.Uint64Var(&version, "version", 0, "")
 		sub.Parse(rest)
 		seen := visitedFlags(sub)
+		pos := sub.Args()
+		if name == "" && len(pos) >= 1 {
+			name = pos[0]
+		}
+		if !seen["version"] && len(pos) >= 2 {
+			v, err := strconv.ParseUint(pos[1], 10, 32)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "bad version:", err)
+				os.Exit(2)
+			}
+			version = v
+			seen["version"] = true
+		}
 		if name == "" {
-			fmt.Fprintln(os.Stderr, "destroy requires --name")
+			fmt.Fprintln(os.Stderr, "destroy requires <name> or --name")
 			os.Exit(2)
 		}
 		op = opSecretDestroy
@@ -565,21 +733,31 @@ func main() {
 		sub.StringVar(&scopes, "scopes", "", "")
 		sub.Uint64Var(&expiresU, "expires", 0, "")
 		sub.StringVar(&prefix, "prefix", "", "")
-		sub.Parse(rest)
+		sub.Parse(reorderFlags(rest, nil))
 		seen := visitedFlags(sub)
+		pos := sub.Args()
+		if dev == "" && len(pos) >= 1 {
+			dev = pos[0]
+		}
+		if scopes == "" && len(pos) >= 2 {
+			scopes = pos[1]
+		}
+		if !seen["prefix"] && len(pos) >= 3 {
+			prefix = pos[2]
+			seen["prefix"] = true
+		}
 		if dev == "" || scopes == "" {
-			fmt.Fprintln(os.Stderr, "cap-issue requires --dev and --scopes")
+			fmt.Fprintln(os.Stderr, "cap-issue requires <dev> <scopes> [prefix] or --dev and --scopes")
 			os.Exit(2)
 		}
-		cleanScopes := strings.TrimPrefix(strings.TrimPrefix(scopes, "0x"), "0X")
-		sc, err := strconv.ParseUint(cleanScopes, 16, 32)
+		sc, err := parseScopes(scopes)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "bad scopes:", err)
 			os.Exit(2)
 		}
 		op = opCapIssue
 		body = append(body, tlv(tagDevID, []byte(dev))...)
-		body = append(body, tlvU32(tagScopes, uint32(sc))...)
+		body = append(body, tlvU32(tagScopes, sc)...)
 		if seen["expires"] {
 			body = append(body, tlvU64(tagExpires, expiresU)...)
 		}
@@ -590,6 +768,10 @@ func main() {
 		sub.StringVar(&dev, "dev", "", "")
 		sub.Parse(rest)
 		seen := visitedFlags(sub)
+		if !seen["dev"] && len(sub.Args()) >= 1 {
+			dev = sub.Args()[0]
+			seen["dev"] = true
+		}
 		op = opCapList
 		if seen["dev"] {
 			body = append(body, tlv(tagDevID, []byte(dev))...)
@@ -597,8 +779,11 @@ func main() {
 	case "cap-revoke", "cap-rotate", "cap-inspect":
 		sub.StringVar(&capID, "cap-id", "", "")
 		sub.Parse(rest)
+		if capID == "" && len(sub.Args()) >= 1 {
+			capID = sub.Args()[0]
+		}
 		if capID == "" {
-			fmt.Fprintf(os.Stderr, "%s requires --cap-id\n", cmd)
+			fmt.Fprintf(os.Stderr, "%s requires <cap_id> or --cap-id\n", cmd)
 			os.Exit(2)
 		}
 		body = append(body, tlv(tagCapID, []byte(capID))...)

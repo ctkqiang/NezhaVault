@@ -1,17 +1,13 @@
-# GitLab CI：与 .github/workflows/ci.yml 对齐的 AArch64 汇编核心校验流水线。
+# GitLab CI：默认在通用 Linux 共享 Runner 上执行文档、脚本与 Go 调用工具检查；
+# 若仓库配置了 macOS arm64 Runner（通过 CI/CD 变量 MACOS_RUNNER_TAG），
+# 自动启用完整的 AArch64 汇编核心构建、密码学自检与原始套接字集成测试。
 #
-# 覆盖范围：
-#   - AArch64 汇编核心构建与 arm64 Mach-O 产物校验；
-#   - 内置 SM3、AES-256 与 AES-256-GCM 密码学向量自检；
-#   - 原始 Unix 套接字集成测试套件；
-#   - 中文 Markdown 文档存在性与相对链接检查。
-#
-# 汇编核心只支持 macOS arm64，因此 assembly 作业使用 GitLab.com hosted macOS
-# medium M1 运行器（saas-macos-medium-m1）与 macos-26-xcode-26 镜像。
-# 文档检查在 Linux 容器中完成，不占用 macOS 运行器时间。
-#
-# 触发方式：MR、默认分支 push、tag。普通分支 push 不会重复跑一遍，
-# 提交 MR 时才执行与 GitHub Actions 相同范围的检查。
+# 说明：
+#   - GitLab Free 默认只提供 Linux 共享 Runner，不附带 saas-macos-medium-m1；
+#     因此默认作业不绑定特定 Runner tag，避免出现“没有匹配的 Runner”卡死流水线。
+#   - 若已注册自托管 Apple Silicon Runner 或开通 GitLab macOS Runner，
+#     在项目 Settings -> CI/CD -> Variables 设置 MACOS_RUNNER_TAG 即可自动运行汇编测试。
+#   - 完整的 arm64 macOS 汇编流水线也会在 GitHub Actions（.github/workflows/ci.yml）每次提交自动执行。
 
 workflow:
   rules:
@@ -20,18 +16,53 @@ workflow:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
 stages:
+  - check
   - test
-  - docs
 
 default:
   interruptible: true
 
+docs:
+  stage: check
+  image: python:3.12-slim-bookworm
+  timeout: 10m
+  script:
+    - python3 --version
+    - python3 tests/check_docs.py
+    - python3 -m py_compile tests/test_vault.py tests/check_docs.py
+    - sh -n nezha
+
+go-tool:
+  stage: check
+  image: golang:1.22-bookworm
+  timeout: 15m
+  variables:
+    CGO_ENABLED: "0"
+    GOFLAGS: "-mod=mod"
+    GOTOOLCHAIN: "local"
+  script:
+    - cd tools/nezha-admin
+    - go version
+    - |
+      unformatted="$(gofmt -l .)"
+      if [ -n "$unformatted" ]; then
+        echo "以下 Go 文件未格式化："
+        echo "$unformatted"
+        exit 1
+      fi
+    - go vet ./...
+    - GOOS=darwin GOARCH=arm64 go build -trimpath -o /dev/null .
+    - GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null .
+
 assembly:
   stage: test
+  needs: []
   tags:
-    - saas-macos-medium-m1
-  image: macos-26-xcode-26
+    - $MACOS_RUNNER_TAG
+  image: ${MACOS_IMAGE:-macos-26-xcode-26}
   timeout: 30m
+  rules:
+    - if: '$MACOS_RUNNER_TAG'
   script:
     - uname -a
     - sw_vers
@@ -63,12 +94,3 @@ assembly:
     paths:
       - build/nezha-vault
       - test-vault.log
-
-docs:
-  stage: docs
-  needs: []
-  image: python:3.12-slim-bookworm
-  timeout: 10m
-  script:
-    - python3 --version
-    - python3 tests/check_docs.py

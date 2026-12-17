@@ -1,0 +1,293 @@
+#!/bin/sh
+# nezha -- 哪吒密库（NezhaVault）极简命令行入口。
+#
+# 自动管理 build/nezha-vault 汇编核心与 build/nezha-admin 调用工具，
+# 统一使用 $NEZHA_HOME（默认 ~/.nezha）保存存储、套接字与 0600 管理员凭据。
+
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+VAULT_BIN="$ROOT/build/nezha-vault"
+ADMIN_BIN="$ROOT/build/nezha-admin"
+
+NEZHA_HOME="${NEZHA_HOME:-$HOME/.nezha}"
+STORE="$NEZHA_HOME/store.nezha"
+SOCK="$NEZHA_HOME/nezha.sock"
+ENV_FILE="$NEZHA_HOME/admin.env"
+PID_FILE="$NEZHA_HOME/nezha.pid"
+LOG_FILE="$NEZHA_HOME/nezha.log"
+
+usage() {
+    cat <<'EOF'
+哪吒密库（NezhaVault）· 极简命令行
+
+用法:
+  ./nezha <command> [args...]
+
+生命周期:
+  build                         构建汇编核心与命令行工具
+  init                          初始化密库并保存管理员凭据到 ~/.nezha/admin.env
+  start                         解锁并在后台启动密库服务
+  stop                          优雅关闭密库服务
+  status                        查看运行状态与审计链头
+  test                          运行密码学自检、集成测试与文档检查
+
+秘密管理（支持位置简写或 --flag）:
+  put <name> <value>            写入秘密（自动生成新版本）
+  get <name> [version]          读取秘密（默认活跃版本，加 --raw 不附加换行）
+  list [prefix]                 列出秘密元数据（不含明文）
+  inspect <name>                查看全部版本元数据与 SM3 摘要
+  deprecate <name> <version>    弃用指定版本
+  activate <name> <version>     重新激活指定版本
+  revoke <name> <version>       吊销并密码学擦除指定版本
+  destroy <name> [version]      销毁指定版本（省略 version 则销毁全部）
+
+能力与审计:
+  cap-issue <dev> <scopes> [p]  签发开发者能力（scopes 支持 read,list,write 或 0x0007）
+  cap-list [dev]                列出能力元数据
+  cap-inspect <cap_id>          查看单条能力元数据
+  cap-rotate <cap_id>           轮换能力密钥
+  cap-revoke <cap_id>           吊销能力
+  audit                         校验审计链并显示最近审计记录
+  audit-head | audit-verify | audit-tail [--from N] [--count N]
+
+环境变量:
+  NEZHA_HOME       数据目录（默认 ~/.nezha）
+  NEZHA_PASSPHRASE 非交互初始化/启动口令（脚本与自动化场景使用）
+  NEZHA_ITERATIONS init 的 PBKDF2 迭代次数（默认 100000）
+EOF
+}
+
+ensure_vault_bin() {
+    if [ ! -x "$VAULT_BIN" ]; then
+        make -C "$ROOT" build
+    fi
+}
+
+ensure_admin_bin() {
+    if [ ! -x "$ADMIN_BIN" ]; then
+        if ! command -v go >/dev/null 2>&1; then
+            echo "错误：未找到 go，无法构建 nezha-admin（也可直接通过 Unix 套接字 $SOCK 发送 NZV1 帧）" >&2
+            exit 1
+        fi
+        make -C "$ROOT" go-tool
+    fi
+}
+
+ensure_home() {
+    umask 077
+    mkdir -p "$NEZHA_HOME"
+    chmod 700 "$NEZHA_HOME"
+}
+
+read_secret_prompt() {
+    prompt="$1"
+    printf '%s' "$prompt" >&2
+    stty -echo </dev/tty 2>/dev/null || true
+    IFS= read -r val </dev/tty || val=""
+    stty echo </dev/tty 2>/dev/null || true
+    printf '\n' >&2
+    printf '%s' "$val"
+}
+
+is_running() {
+    if [ -f "$PID_FILE" ]; then
+        pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+cmd_build() {
+    make -C "$ROOT" build
+    if command -v go >/dev/null 2>&1; then
+        make -C "$ROOT" go-tool
+    fi
+}
+
+cmd_init() {
+    ensure_vault_bin
+    ensure_home
+    if [ -f "$STORE" ]; then
+        echo "密库已存在：$STORE" >&2
+        exit 2
+    fi
+    iters="${NEZHA_ITERATIONS:-100000}"
+    if [ -n "${NEZHA_PASSPHRASE:-}" ]; then
+        pw="$NEZHA_PASSPHRASE"
+    else
+        pw="$(read_secret_prompt "设置密库口令（至少 8 位）: ")"
+        pw2="$(read_secret_prompt "再次确认口令: ")"
+        if [ "$pw" != "$pw2" ]; then
+            unset pw pw2
+            echo "错误：两次输入的口令不一致" >&2
+            exit 2
+        fi
+        unset pw2
+    fi
+    out="$(printf '%s\n' "$pw" | "$VAULT_BIN" init --store "$STORE" --iterations "$iters" --passphrase-fd 0)" || {
+        unset pw
+        exit 2
+    }
+    unset pw
+    aid="$(printf '%s\n' "$out" | sed -n 's/^admin_cap_id=//p')"
+    akey="$(printf '%s\n' "$out" | sed -n 's/^admin_cap_key=//p')"
+    if [ -z "$aid" ] || [ -z "$akey" ]; then
+        echo "错误：初始化输出异常" >&2
+        exit 3
+    fi
+    umask 077
+    cat >"$ENV_FILE" <<EOF
+NEZHA_SOCKET=$SOCK
+NEZHA_ADMIN_ID=$aid
+NEZHA_ADMIN_KEY=$akey
+EOF
+    chmod 600 "$ENV_FILE"
+    echo "初始化完成："
+    echo "  存储文件: $STORE"
+    echo "  凭据文件: $ENV_FILE (0600)"
+    echo "  下一步:   ./nezha start"
+}
+
+cmd_start() {
+    ensure_vault_bin
+    ensure_home
+    if is_running; then
+        echo "密库已在运行 (pid=$(cat "$PID_FILE"), socket=$SOCK)"
+        return 0
+    fi
+    if [ ! -f "$STORE" ]; then
+        echo "错误：尚未初始化密库，请先运行 ./nezha init" >&2
+        exit 2
+    fi
+    if [ -n "${NEZHA_PASSPHRASE:-}" ]; then
+        pw="$NEZHA_PASSPHRASE"
+    else
+        pw="$(read_secret_prompt "输入密库口令以启动服务: ")"
+    fi
+    rm -f "$PID_FILE"
+    # 使用临时 FIFO 把口令通过 --passphrase-fd 3 传入，不在命令行参数或磁盘明文文件中暴露。
+    fifo="$NEZHA_HOME/.pw.fifo.$$"
+    rm -f "$fifo"
+    mkfifo -m 600 "$fifo"
+    (
+        exec 3<"$fifo"
+        rm -f "$fifo"
+        exec "$VAULT_BIN" serve --store "$STORE" --socket "$SOCK" --passphrase-fd 3
+    ) >"$LOG_FILE" 2>&1 &
+    pid=$!
+    printf '%s\n' "$pw" >"$fifo" || true
+    unset pw
+    echo "$pid" >"$PID_FILE"
+
+    i=0
+    while [ "$i" -lt 100 ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            rm -f "$PID_FILE" "$fifo"
+            cat "$LOG_FILE" >&2
+            exit 1
+        fi
+        if [ -S "$SOCK" ]; then
+            echo "哪吒密库已启动 (pid=$pid, socket=$SOCK)"
+            return 0
+        fi
+        sleep 0.05
+        i=$((i + 1))
+    done
+    echo "错误：等待套接字就绪超时，请查看 $LOG_FILE" >&2
+    exit 1
+}
+
+cmd_stop() {
+    if ! is_running; then
+        rm -f "$PID_FILE"
+        echo "密库未运行"
+        return 0
+    fi
+    pid="$(cat "$PID_FILE")"
+    if [ -x "$ADMIN_BIN" ] && [ -f "$ENV_FILE" ] && [ -S "$SOCK" ]; then
+        NEZHA_ENV="$ENV_FILE" "$ADMIN_BIN" shutdown >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true
+    else
+        kill "$pid" 2>/dev/null || true
+    fi
+    i=0
+    while [ "$i" -lt 60 ]; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            rm -f "$PID_FILE"
+            echo "哪吒密库已停止"
+            return 0
+        fi
+        sleep 0.05
+        i=$((i + 1))
+    done
+    kill -9 "$pid" 2>/dev/null || true
+    rm -f "$PID_FILE" "$SOCK"
+    echo "哪吒密库已强制停止"
+}
+
+cmd_status() {
+    if ! is_running; then
+        echo "状态: 未运行 (NEZHA_HOME=$NEZHA_HOME)"
+        exit 1
+    fi
+    echo "状态: 运行中 (pid=$(cat "$PID_FILE"), socket=$SOCK)"
+    if [ -x "$ADMIN_BIN" ] && [ -f "$ENV_FILE" ]; then
+        NEZHA_ENV="$ENV_FILE" "$ADMIN_BIN" audit-head
+    fi
+}
+
+cmd_admin() {
+    ensure_admin_bin
+    NEZHA_ENV="$ENV_FILE" exec "$ADMIN_BIN" "$@"
+}
+
+if [ $# -lt 1 ]; then
+    usage
+    exit 0
+fi
+
+cmd="$1"
+shift
+
+case "$cmd" in
+    -h|--help|help)
+        usage
+        ;;
+    build)
+        cmd_build
+        ;;
+    init)
+        cmd_init "$@"
+        ;;
+    start|up)
+        cmd_start "$@"
+        ;;
+    stop|down)
+        cmd_stop
+        ;;
+    restart)
+        cmd_stop
+        cmd_start "$@"
+        ;;
+    status)
+        cmd_status
+        ;;
+    test|check)
+        make -C "$ROOT" check docs-check
+        ;;
+    audit)
+        ensure_admin_bin
+        NEZHA_ENV="$ENV_FILE" "$ADMIN_BIN" audit-verify
+        NEZHA_ENV="$ENV_FILE" "$ADMIN_BIN" audit-tail --count 10
+        ;;
+    hello|put|get|inspect|list|deprecate|activate|revoke|destroy|cap-issue|cap-list|cap-revoke|cap-rotate|cap-inspect|audit-head|audit-verify|audit-tail|shutdown)
+        cmd_admin "$cmd" "$@"
+        ;;
+    *)
+        echo "未知命令: $cmd" >&2
+        usage >&2
+        exit 2
+        ;;
+esac

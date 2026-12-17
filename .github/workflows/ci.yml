@@ -67,6 +67,14 @@ jobs:
         shell: bash
         run: make selftest
 
+      - name: 构建可选 Go 调用工具（如已安装 Go）
+        shell: bash
+        run: |
+          if command -v go >/dev/null 2>&1; then
+            (cd tools/nezha-admin && go vet ./...)
+            make go-tool
+          fi
+
       - name: 运行原始套接字集成测试
         shell: bash
         run: |
@@ -113,7 +121,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: 中文文档与链接检查
+      - name: 中文文档与脚本检查
         run: |
           python3 --version
           python3 tests/check_docs.py
+          python3 -m py_compile tests/test_vault.py tests/check_docs.py
+          sh -n nezha
