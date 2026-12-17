@@ -23,115 +23,196 @@ ADMIN_BIN := $(BUILD)/nezha-admin
 ASFLAGS   := -arch $(ARCH) -mmacosx-version-min=$(MACOS_MIN) -Isrc -Isrc/common -c
 LDFLAGS   := -arch $(ARCH) -mmacosx-version-min=$(MACOS_MIN) -nostartfiles -Wl,-e,_start
 
-SRCS      := $(sort $(wildcard src/*/*.s))
-OBJS      := $(patsubst src/%.s,$(BUILD)/obj/%.o,$(SRCS))
-INCS      := src/common/sys.inc src/common/nezha.inc
-GO_SRCS   := $(wildcard tools/nezha-admin/*.go) tools/nezha-admin/go.mod
-HAS_GO    := $(shell command -v go >/dev/null 2>&1 && echo 1 || echo 0)
+SRCS       := $(sort $(wildcard src/*/*.s))
+OBJS       := $(patsubst src/%.s,$(BUILD)/obj/%.o,$(SRCS))
+INCS       := src/common/sys.inc src/common/nezha.inc
+GO_SRCS    := $(wildcard tools/nezha-admin/*.go) tools/nezha-admin/go.mod
+HAS_GO     := $(shell command -v go >/dev/null 2>&1 && echo 1 || echo 0)
 BUILD_BINS := $(VAULT_BIN) $(if $(filter 1,$(HAS_GO)),$(ADMIN_BIN))
 
 Q := $(if $(filter 1,$(VERBOSE)),,@)
 
+# 终端样式辅助：仅在 stdout 为交互终端且未设置 NO_COLOR 时启用 ANSI 配色
+define UI_INIT
+if [ -t 1 ] && [ -z "$${NO_COLOR:-}" ]; then \
+	C_RST='\033[0m'; C_BLD='\033[1m'; C_DIM='\033[2m'; \
+	C_RED='\033[31m'; C_GRN='\033[32m'; C_YEL='\033[33m'; \
+	C_BLU='\033[34m'; C_MAG='\033[35m'; C_CYN='\033[36m'; \
+else \
+	C_RST=''; C_BLD=''; C_DIM=''; \
+	C_RED=''; C_GRN=''; C_YEL=''; \
+	C_BLU=''; C_MAG=''; C_CYN=''; \
+fi
+endef
+
+# $(call badge,<color_var>,<tag>,<text>)
+define badge
+	@$(UI_INIT); printf '  %b%-5s%b %s\n' "$${C_BLD}$${$(1)}" "$(2)" "$${C_RST}" "$(3)"
+endef
+
 .DEFAULT_GOAL := build
-.PHONY: all build rebuild vault admin go-tool selftest test lint docs-check check install uninstall clean info help
+.PHONY: all build rebuild vault admin go-tool selftest test lint docs-check check demo install uninstall clean info help
 
 all: build
 
-build: $(BUILD_BINS) ## 构建汇编核心（已安装 Go 时同时构建 nezha-admin）
-	@printf '\n✓ 构建完成：\n'
-	@printf '  • %-18s (%s) — AArch64 汇编核心\n' "$(VAULT_BIN)" "$$(du -h $(VAULT_BIN) | awk '{print $$1}')"
-	@if [ -x "$(ADMIN_BIN)" ]; then \
-		printf '  • %-18s (%s) — Go 命令行工具\n' "$(ADMIN_BIN)" "$$(du -h $(ADMIN_BIN) | awk '{print $$1}')"; \
-	fi
-	@printf '\n下一步：\n'
-	@printf '  ./nezha init && ./nezha start   初始化并启动密库\n'
-	@printf '  ./nezha put api_key "sk-1234"   写入秘密\n'
-	@printf '  ./nezha get api_key             读取秘密\n'
-	@printf '  make check                      运行全部检查与测试\n'
-	@printf '  make help                       查看所有构建目标\n'
+build: $(BUILD_BINS)
+	@$(UI_INIT); \
+	vsz="$$(du -h $(VAULT_BIN) | awk '{print $$1}')"; \
+	printf '\n%b%s%b %b%s%b\n' "$$C_BLD$$C_RED" '◆' "$$C_RST" "$$C_BLD" '哪吒密库 · 构建就绪' "$$C_RST"; \
+	printf '%b────────────────────────────────────────────────────%b\n' "$$C_DIM" "$$C_RST"; \
+	printf '  %b✓%b %-20s %b%6s%b  %bAArch64 汇编核心%b\n' "$$C_GRN" "$$C_RST" "$(VAULT_BIN)" "$$C_CYN" "$$vsz" "$$C_RST" "$$C_DIM" "$$C_RST"; \
+	if [ -x "$(ADMIN_BIN)" ]; then \
+		asz="$$(du -h $(ADMIN_BIN) | awk '{print $$1}')"; \
+		printf '  %b✓%b %-20s %b%6s%b  %bGo 命令行工具%b\n' "$$C_GRN" "$$C_RST" "$(ADMIN_BIN)" "$$C_CYN" "$$asz" "$$C_RST" "$$C_DIM" "$$C_RST"; \
+	fi; \
+	printf '\n%b快速开始%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \
+	if [ ! -f "$${NEZHA_HOME:-$$HOME/.nezha}/store.nezha" ]; then \
+		printf '  %b%-32s%b %b初始化并后台启动密库%b\n' "$$C_CYN" './nezha init && ./nezha start' "$$C_RST" "$$C_DIM" "$$C_RST"; \
+	else \
+		printf '  %b%-32s%b %b启动或查看当前密库状态%b\n' "$$C_CYN" './nezha start && ./nezha status' "$$C_RST" "$$C_DIM" "$$C_RST"; \
+	fi; \
+	printf '  %b%-32s%b %b一键体验完整读写与审计演示%b\n' "$$C_CYN" 'make demo' "$$C_RST" "$$C_DIM" "$$C_RST"; \
+	printf '  %b%-32s%b %b运行静态检查与全套集成测试%b\n' "$$C_CYN" 'make check' "$$C_RST" "$$C_DIM" "$$C_RST"; \
+	printf '  %b%-32s%b %b查看所有构建目标%b\n\n' "$$C_CYN" 'make help' "$$C_RST" "$$C_DIM" "$$C_RST"
 
-rebuild: clean build ## 清理后完整重新构建
+rebuild: clean build
 
-vault: $(VAULT_BIN) ## 仅构建 AArch64 汇编核心 build/nezha-vault
-	@printf '✓ 已就绪: %s (%s)\n' "$(VAULT_BIN)" "$$(du -h $(VAULT_BIN) | awk '{print $$1}')"
+vault: $(VAULT_BIN)
+	@$(UI_INIT); \
+	vsz="$$(du -h $(VAULT_BIN) | awk '{print $$1}')"; \
+	printf '  %b✓%b %s %b(%s)%b\n' "$$C_GRN" "$$C_RST" "$(VAULT_BIN)" "$$C_DIM" "$$vsz" "$$C_RST"
 
-admin: $(ADMIN_BIN) ## 仅构建 Go 命令行工具 build/nezha-admin
-	@printf '✓ 已就绪: %s (%s)\n' "$(ADMIN_BIN)" "$$(du -h $(ADMIN_BIN) | awk '{print $$1}')"
+admin: $(ADMIN_BIN)
+	@$(UI_INIT); \
+	asz="$$(du -h $(ADMIN_BIN) | awk '{print $$1}')"; \
+	printf '  %b✓%b %s %b(%s)%b\n' "$$C_GRN" "$$C_RST" "$(ADMIN_BIN)" "$$C_DIM" "$$asz" "$$C_RST"
 
 go-tool: admin
 
 $(BUILD)/obj/%.o: src/%.s $(INCS)
 	@if [ "$(UNAME_S)" != "Darwin" ] || [ "$(UNAME_M)" != "arm64" ]; then \
-		echo "error: nezha-vault assembly core requires macOS arm64 (current: $(UNAME_S)/$(UNAME_M))" >&2; \
-		echo "hint: run 'make admin' or 'make lint' on other platforms" >&2; \
+		$(UI_INIT); \
+		printf '%b✗ 错误:%b nezha-vault 汇编核心仅支持 macOS arm64（当前: %s/%s）\n' "$$C_BLD$$C_RED" "$$C_RST" "$(UNAME_S)" "$(UNAME_M)" >&2; \
+		printf '  %b提示:%b 其他平台可运行 make admin 或 make lint\n' "$$C_YEL" "$$C_RST" >&2; \
 		exit 1; \
 	fi
 	@mkdir -p $(dir $@)
-	$(if $(filter 1,$(VERBOSE)),,@echo "AS  $<")
+	$(if $(filter 1,$(VERBOSE)),,$(call badge,C_CYN,AS,$<))
 	$(Q)$(CC) $(ASFLAGS) $< -o $@
 
 $(VAULT_BIN): $(OBJS)
 	@mkdir -p $(BUILD)
-	$(if $(filter 1,$(VERBOSE)),,@echo "LD  $@")
+	$(if $(filter 1,$(VERBOSE)),,$(call badge,C_MAG,LD,$@))
 	$(Q)$(CC) $(LDFLAGS) -o $@ $(OBJS)
 
 $(ADMIN_BIN): $(GO_SRCS)
 	@if [ "$(HAS_GO)" != "1" ]; then \
-		echo "error: 'go' not found in PATH; install Go to build nezha-admin" >&2; \
+		$(UI_INIT); \
+		printf '%b✗ 错误:%b 未在 PATH 中找到 go，请先安装 Go 再构建 nezha-admin\n' "$$C_BLD$$C_RED" "$$C_RST" >&2; \
 		exit 1; \
 	fi
 	@mkdir -p $(BUILD)
-	$(if $(filter 1,$(VERBOSE)),,@echo "GO  $@")
+	$(if $(filter 1,$(VERBOSE)),,$(call badge,C_BLU,GO,$@))
 	$(Q)cd tools/nezha-admin && CGO_ENABLED=0 go build -trimpath -o ../../$@ .
 
-selftest: $(VAULT_BIN) ## 运行内置 SM3 / HMAC-SM3 / AES-256-GCM 向量自检
+selftest: $(VAULT_BIN)
+	$(call badge,C_BLU,SELF,$(VAULT_BIN) selftest)
 	$(Q)$(VAULT_BIN) selftest
 
-test: $(BUILD_BINS) ## 运行自检与完整原始 Unix 套接字集成测试
+test: $(BUILD_BINS)
+	$(call badge,C_BLU,SELF,$(VAULT_BIN) selftest)
 	$(Q)$(VAULT_BIN) selftest
+	$(call badge,C_BLU,TEST,tests/test_vault.py)
 	$(Q)python3 tests/test_vault.py
 
-docs-check: ## 检查中文文档存在性与相对链接
+docs-check:
+	$(call badge,C_BLU,DOCS,tests/check_docs.py)
 	$(Q)python3 tests/check_docs.py
 
-lint: docs-check ## 运行文档、脚本、Python 语法与 Go 格式/静态检查
+lint: docs-check
+	$(call badge,C_BLU,LINT,shell / python / go)
 	$(Q)sh -n nezha
 	$(Q)python3 -m py_compile tests/test_vault.py tests/check_docs.py
 	@if [ "$(HAS_GO)" = "1" ]; then \
 		cd tools/nezha-admin && \
 		unfmt="$$(gofmt -l .)" && \
-		if [ -n "$$unfmt" ]; then echo "unformatted Go files: $$unfmt" >&2; exit 1; fi && \
+		if [ -n "$$unfmt" ]; then echo "未格式化的 Go 文件: $$unfmt" >&2; exit 1; fi && \
 		go vet ./...; \
 	fi
-	@echo "✓ 静态检查通过"
+	@$(UI_INIT); printf '  %b✓%b 静态检查全部通过\n' "$$C_GRN" "$$C_RST"
 
-check: lint test ## 运行全部静态检查与集成测试
+check: lint test
 
-install: $(BUILD_BINS) ## 安装二进制与 nezha 入口到 $(PREFIX)/bin（默认 ~/.local/bin）
+demo: $(BUILD_BINS)
+	@$(UI_INIT); \
+	tmp="$$(mktemp -d)"; \
+	trap 'NEZHA_HOME="$$tmp" ./nezha stop >/dev/null 2>&1 || true; rm -rf "$$tmp"' EXIT; \
+	printf '\n%b◆ 哪吒密库 · 一键演示%b %b(临时隔离目录，退出自动清理)%b\n' "$$C_BLD$$C_RED" "$$C_RST" "$$C_DIM" "$$C_RST"; \
+	printf '%b────────────────────────────────────────────────────%b\n' "$$C_DIM" "$$C_RST"; \
+	printf '  %b1/5%b 初始化密库并启动守护进程...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
+	NEZHA_HOME="$$tmp" NEZHA_PASSPHRASE="demo-passphrase-1234" NEZHA_ITERATIONS=1000 ./nezha init >/dev/null; \
+	NEZHA_HOME="$$tmp" NEZHA_PASSPHRASE="demo-passphrase-1234" ./nezha start | sed 's/^/      /'; \
+	printf '  %b2/5%b 写入并读取秘密 api_key...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
+	NEZHA_HOME="$$tmp" ./nezha put api_key "sk-nezha-demo-9999" >/dev/null; \
+	got="$$(NEZHA_HOME="$$tmp" ./nezha get api_key --raw)"; \
+	printf '      api_key = %b%s%b\n' "$$C_GRN" "$$got" "$$C_RST"; \
+	printf '  %b3/5%b 签发受限开发者能力 (worker1 · read,inspect,list · 前缀 prod_)...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
+	NEZHA_HOME="$$tmp" ./nezha cap-issue worker1 read,inspect,list prod_ | sed 's/^/      /'; \
+	printf '  %b4/5%b 校验哈希链审计日志...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
+	NEZHA_HOME="$$tmp" ./nezha audit-verify | sed 's/^/      /'; \
+	printf '  %b5/5%b 优雅关闭服务并清理临时目录...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
+	NEZHA_HOME="$$tmp" ./nezha stop | sed 's/^/      /'; \
+	printf '\n  %b✓ 演示完成！运行 ./nezha init && ./nezha start 即可开始正式使用%b\n\n' "$$C_BLD$$C_GRN" "$$C_RST"
+
+install: $(BUILD_BINS)
 	@mkdir -p "$(BINDIR)"
 	$(Q)install -m 0755 $(VAULT_BIN) "$(BINDIR)/nezha-vault"
 	@if [ -x "$(ADMIN_BIN)" ]; then install -m 0755 $(ADMIN_BIN) "$(BINDIR)/nezha-admin"; fi
 	$(Q)install -m 0755 nezha "$(BINDIR)/nezha"
-	@echo "✓ 已安装到 $(BINDIR)/（nezha / nezha-vault / nezha-admin）"
+	@$(UI_INIT); \
+	printf '  %b✓%b 已安装到 %b%s%b\n' "$$C_GRN" "$$C_RST" "$$C_CYN" "$(BINDIR)/" "$$C_RST"; \
+	case ":$$PATH:" in \
+		*":$(BINDIR):"*) ;; \
+		*) printf '  %b!%b 提示: 请将 %s 加入 PATH 后即可在任意目录运行 nezha\n' "$$C_YEL" "$$C_RST" "$(BINDIR)" ;; \
+	esac
 
-uninstall: ## 从 $(PREFIX)/bin 卸载已安装的二进制与 nezha 入口
+uninstall:
 	$(Q)rm -f "$(BINDIR)/nezha-vault" "$(BINDIR)/nezha-admin" "$(BINDIR)/nezha"
-	@echo "✓ 已从 $(BINDIR)/ 卸载"
+	@$(UI_INIT); printf '  %b✓%b 已从 %s 卸载\n' "$$C_GRN" "$$C_RST" "$(BINDIR)/"
 
-clean: ## 删除 build/ 构建产物
+clean:
 	$(Q)rm -rf $(BUILD)
-	@echo "✓ 已清理 $(BUILD)/"
+	@$(UI_INIT); printf '  %b✓%b 已清理 %s/\n' "$$C_YEL" "$$C_RST" "$(BUILD)"
 
-info: ## 显示当前工具链与构建配置
-	@echo "OS/Arch:    $(UNAME_S)/$(UNAME_M) (target: $(ARCH), min macOS: $(MACOS_MIN))"
-	@echo "CC:         $(CC)"
-	@echo "Go:         $(if $(filter 1,$(HAS_GO)),$(shell go version),not installed)"
-	@echo "ASM files:  $(words $(SRCS))"
-	@echo "Install to: $(BINDIR)"
+info:
+	@$(UI_INIT); \
+	printf '\n%b◆ 哪吒密库 · 构建环境%b\n' "$$C_BLD$$C_RED" "$$C_RST"; \
+	printf '%b────────────────────────────────────────────────────%b\n' "$$C_DIM" "$$C_RST"; \
+	printf '  %b%-12s%b %s/%s %b(target: %s, min macOS: %s)%b\n' "$$C_CYN" 'OS/Arch' "$$C_RST" "$(UNAME_S)" "$(UNAME_M)" "$$C_DIM" "$(ARCH)" "$(MACOS_MIN)" "$$C_RST"; \
+	printf '  %b%-12s%b %s\n' "$$C_CYN" 'Compiler' "$$C_RST" "$(CC)"; \
+	printf '  %b%-12s%b %s\n' "$$C_CYN" 'Go' "$$C_RST" "$(if $(filter 1,$(HAS_GO)),$(shell go version),未安装)"; \
+	printf '  %b%-12s%b %s 个 .s 汇编源文件\n' "$$C_CYN" 'Sources' "$$C_RST" "$(words $(SRCS))"; \
+	printf '  %b%-12s%b %s\n\n' "$$C_CYN" 'Install' "$$C_RST" "$(BINDIR)"
 
-help: ## 显示帮助信息
-	@echo "NezhaVault Makefile"
-	@echo ""
-	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  make %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
-	@echo ""
-	@echo "变量: VERBOSE=1 | MACOS_MIN=14.0 | PREFIX=~/.local | CC=clang"
+help:
+	@$(UI_INIT); \
+	printf '\n%b◆ NezhaVault · 哪吒密库%b %bMakefile%b\n' "$$C_BLD$$C_RED" "$$C_RST" "$$C_DIM" "$$C_RST"; \
+	printf '%b────────────────────────────────────────────────────%b\n' "$$C_DIM" "$$C_RST"; \
+	printf '\n%b构建%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make'        "$$C_RST" '构建汇编核心（已安装 Go 时同时构建 nezha-admin）'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make rebuild' "$$C_RST" '清理 build/ 后完整重新构建'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make vault'  "$$C_RST" '仅构建 build/nezha-vault（AArch64 汇编核心）'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make admin'  "$$C_RST" '仅构建 build/nezha-admin（Go 命令行工具）'; \
+	printf '\n%b测试与检查%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make demo'     "$$C_RST" '在临时目录一键演示 init/start/put/get/audit/stop'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make selftest' "$$C_RST" '运行 SM3 / HMAC-SM3 / AES-256-GCM 向量自检'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make test'     "$$C_RST" '运行自检与 16 项原始 Unix 套接字集成测试'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make lint'     "$$C_RST" '检查中文文档、脚本、Python 与 Go 格式/vet'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make check'    "$$C_RST" '依次执行 lint 与 test'; \
+	printf '\n%b安装与维护%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make install'   "$$C_RST" '安装 nezha / nezha-vault / nezha-admin 到 ~/.local/bin'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make uninstall' "$$C_RST" '从安装目录卸载已安装的二进制'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make info'      "$$C_RST" '显示当前平台与工具链配置'; \
+	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make clean'     "$$C_RST" '删除 build/ 构建产物'; \
+	printf '\n%b可选参数%b  %bVERBOSE=1%b 打印完整命令 · %bNO_COLOR=1%b 关闭配色 · %bPREFIX=DIR%b 安装目录 · %bMACOS_MIN=14.0%b\n\n' \
+		"$$C_BLD" "$$C_RST" "$$C_CYN" "$$C_RST" "$$C_CYN" "$$C_RST" "$$C_CYN" "$$C_RST" "$$C_CYN" "$$C_RST"

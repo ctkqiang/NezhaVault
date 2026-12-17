@@ -57,6 +57,7 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 
 ```sh
 make            # 构建 build/nezha-vault（如已安装 Go 则同时构建 build/nezha-admin）
+make demo       # 在临时目录一键演示 init/start/put/get/cap-issue/audit/stop
 make vault      # 仅构建 build/nezha-vault（AArch64 汇编核心）
 make admin      # 仅构建 build/nezha-admin（可选 Go 调用工具）
 make install    # 安装 nezha / nezha-vault / nezha-admin 到 ~/.local/bin（支持 PREFIX=...）
