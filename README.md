@@ -9,9 +9,10 @@ The machine core implements SM3, HMAC-SM3, PBKDF2-HMAC-SM3, AES-256-GCM, version
 Requirements: macOS on arm64, `clang`, `make`, `python3` (tests only). No third-party packages are required to build or run the vault.
 
 ```sh
-make            # builds build/nezha-vault
+make build      # builds build/nezha-vault
 make check      # selftest + raw-socket integration tests
 make go-tool    # optional: Go raw-frame caller at build/nezha-admin
+make help       # list build and check targets
 ```
 
 ## Quick start
@@ -79,19 +80,16 @@ Exit codes: `0` success, `2` store missing/passphrase failure, `4` store integri
 ## Repository layout
 
 ```text
-src/nezha.inc          shared constants and syscall macro
-src/nezha_vector.s     entry point, CLI, init/unlock/serve lifecycle, selftest
-src/net.s              Unix socket setup, poll reactor, framing/connection state
-src/proto.s            TLV codec, TLV request parser, auth verification
-src/handlers.s         request orchestrator, all opcode handlers, staging helpers
-src/state.s            in-memory secret/cap model, line builder, store serializer
-src/store_parse.s      store.nezha parser, MAC verification, normalization
-src/audit.s            audit record append, chain verifier, reader helpers
-src/sm3.s              SM3, HMAC-SM3, PBKDF2-HMAC-SM3, SM3 KV digest, RNG
-src/aes.s              AES-256 key schedule, AES-256-GCM encrypt/decrypt, GF(2^128)
-src/util.s             memory, hex, decimal, big-endian, syscall I/O helpers
-src/data.s             static cryptographic labels and constants
-src/globals.s          process-wide key/state/connection arenas
+src/common/            shared Darwin constants (sys.inc) and product constants (nezha.inc)
+src/cli/main.s         entry point, option dispatch, output helpers, crypto selftest
+src/crypto/            sm3.s, kdf.s, aes.s, keys.s
+src/daemon/            init.s and serve.s lifecycle commands
+src/net/reactor.s      Unix socket setup, poll reactor, framing/connection state
+src/proto/             tlv.s codec/parser and auth.s capability verification
+src/handlers/          request.s dispatcher plus secret/cap/audit/common handlers
+src/store/             model.s, linebuf.s, write.s, parse_fields.s, parse.s
+src/audit/log.s        audit record append, chain verifier, reader helpers
+src/sys/               util.s, data.s, globals.s
 tests/test_vault.py    raw-socket integration and offline store/audit checks
 tools/nezha-admin/     optional Go raw-frame caller/tooling (non-core, no SDK)
 docs/                  architecture, protocol, state machine, keys, audit, store

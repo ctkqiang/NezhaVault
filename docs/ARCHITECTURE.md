@@ -23,15 +23,13 @@ Hard constraints of the design:
  +-----------------------------v----------------------------------+
  |                    NezhaVault machine core                     |
  |                                                                |
- |  net.s        poll reactor, 4096 connection slots, framing     |
- |  proto.s      TLV codec, canonical HMAC-SM3 auth verification |
- |  handlers.s   request orchestrator, op handlers, staging       |
- |  state.s      secret/capability arenas, store serializer      |
- |  store_parse.s store.nezha parser + seal verification         |
- |  audit.s      append-only chained audit, verification, reads   |
- |  sm3.s        SM3, HMAC-SM3, PBKDF2-HMAC-SM3, KV digest, RNG  |
- |  aes.s        AES-256 key schedule, AES-256-GCM, GHASH         |
- |  util.s       memory, hex, decimal, big-endian, syscall I/O    |
+ |  net/         poll reactor, 4096 connection slots, framing     |
+ |  proto/       TLV codec, canonical HMAC-SM3 auth verification |
+ |  handlers/    request orchestrator, op handlers, staging       |
+ |  store/       secret/capability arenas, serializer, parser     |
+ |  audit/       append-only chained audit, verification, reads   |
+ |  crypto/      SM3, HMAC-SM3, PBKDF2-SM3, KV digest, AES-GCM   |
+ |  sys/         memory, hex, decimal, big-endian, syscall I/O    |
  +--------------+------------------------------+------------------+
                 |                              |
           store.nezha (text KV)         store.nezha.audit (binary chain)
@@ -183,7 +181,7 @@ Deployments should disable swap or use encrypted swap for the host; the core doe
 ## 10. Scaling, portability, and operational notes
 
 - **Scale**: the core is designed for thousands of sequential and hundreds-to-thousands of concurrent local workers; connections are cheap buffers, not threads. Request bodies and secrets are bounded small values (4096 bytes), keeping per-connection memory at ~16.5 KB.
-- **Portability**: `nezha.inc` isolates syscall numbers and ABI constants. The only platform-specific instructions are ARMv8 AES (`aese`/`aesmc`); SM3, GHASH, PBKDF2 and framing are architecture-neutral assembly logic. A Linux port requires a syscall table/ABI shim for Darwin-specific `getentropy`, `stat` layout, and socket option names.
+- **Portability**: `src/common/sys.inc` isolates syscall numbers and ABI constants while `nezha.inc` holds protocol and structure constants. The only platform-specific instructions are ARMv8 AES (`aese`/`aesmc`); SM3, GHASH, PBKDF2 and framing are architecture-neutral assembly logic. A Linux port requires a syscall table/ABI shim for Darwin-specific `getentropy`, `stat` layout, and socket option names.
 - **Operations**: run one process per trust domain/store; keep the vault user separate from callers where possible; protect the Unix socket by directory permissions and mode 0600; supply the passphrase through a terminal or a protected file descriptor (`--passphrase-fd`) for service managers; back up both `store.nezha` and the audit log; use graceful `SHUTDOWN` for maintenance (if killed by a signal, the next start removes a stale socket path only when it is a socket file).
 
 ## 11. Threat model summary
