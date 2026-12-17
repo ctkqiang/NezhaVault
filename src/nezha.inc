@@ -1,5 +1,6 @@
 // 系统调用封装宏：把调用号写入 x16 后执行 svc 指令。
 // 返回成功时保持 x0 原值，失败时按 Darwin ABI 读取进位标志并把正 errno 取负写入 x0。
+
 .macro SYS n
     mov x16, #\n
     svc #0x80
@@ -190,6 +191,7 @@
 .equ CAP_WCT,           188
 .equ CAP_WTAG,          220
 .equ CAP_SIZE,          236
+
 // 能力状态与能力类型枚举值。
 // 鉴权和授权阶段会据此区分管理员能力与开发者能力。
 .equ CAP_ST_ACTIVE,     1
@@ -209,6 +211,7 @@
 .equ C_FLAGS,           36
 .equ C_READBUF,         64
 .equ C_WRITEBUF,        8256
+
 // 连接状态值与连接标志位：关闭后、读取请求中、写响应中，以及关闭标记与关闭服务标记。
 // 事件循环依据状态决定监听 POLLIN 或 POLLOUT。
 .equ C_FREE,            0

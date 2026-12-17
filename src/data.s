@@ -1,8 +1,10 @@
+// 本模块集中定义密码学标签、存储字段状态字符串与协议套件文本。
+// 所有字符串均为只读常量，由密钥派生、AAD 构造与存储序列化模块引用。
+
 .include "nezha.inc"
 
 .section __TEXT,__const
-// 本模块集中定义密码学标签、存储字段状态字符串与协议套件文本。
-// 所有字符串均为只读常量，由密钥派生、AAD 构造与存储序列化模块引用。
+
 .globl _s_verify
 _s_verify:      .ascii "nezha-verify-v1"
 .globl _s_master
@@ -27,6 +29,7 @@ _s_secaad:      .ascii "nezha-sec-v1"
 _s_suite:       .ascii "SM3/AES-256-GCM/HMAC-SM3/PBKDF2-SM3"
 .globl _s_fmt
 _s_fmt:         .ascii "format=nezha-store/1"
+
 // 版本状态与能力类型、管理标识相关的固定字符串常量。
 // 这些字符串同时用于协议响应和 store.nezha 文本序列化。
 .globl _s_active
