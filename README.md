@@ -54,11 +54,11 @@ make help       # 列出构建与检查目标
 
 | 平台 | 配置文件 | 运行环境 | 检查内容 |
 | --- | --- | --- | --- |
-| GitHub Actions | `.github/workflows/ci.yml` | `macos-26`（arm64）与 `ubuntu-latest` | 汇编核心构建、`selftest`、原始套接字集成测试、Go 工具检查与交叉编译、中文文档检查 |
+| GitHub Actions | `.github/workflows/ci.yml` | `macos-26`（arm64）与 `ubuntu-latest` | AArch64 汇编核心构建、arm64 Mach-O 产物校验、`selftest`、原始套接字集成测试、中文文档检查 |
 | GitLab CI | `.gitlab-ci.yml` | `saas-macos-medium-m1` + `macos-26-xcode-26` 与 Linux 容器 | 同上 |
 
-核心依赖 Darwin 系统调用与 ARMv8 AES 指令，因此两个平台的核心测试都在 arm64 macOS 运行器上执行；
-Go 调用工具与中文文档检查在 Linux 环境中完成。
+核心依赖 Darwin 系统调用与 ARMv8 AES 指令，因此两个平台的汇编构建、自检与集成测试都在 arm64 macOS 运行器上执行；
+中文文档检查在 Linux 环境中完成。可选的 Go 调用工具不参与核心流水线，核心不依赖 Go 工具链。
 
 ## 快速开始
 
