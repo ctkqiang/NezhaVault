@@ -1,203 +1,228 @@
-# NezhaVault Machine-Core Architecture
+# NezhaVault 机器核心架构
 
-## 1. Purpose and constraints
+> 纯 AArch64 汇编核心、直接 Darwin 系统调用、零 GUI、零 SDK；从安装到每次回复都有明确的加密与审计边界。
 
-NezhaVault is a local, self-hosted secret vault that replaces cloud secret-manager traffic for test/UAT fleets and high-fan-out worker pools (for example 3,000+ serverless workers). It removes recurring per-secret/per-request billing and avoids placing long-lived cloud access keys in worker environments.
+## 1. 目标与约束
 
-Hard constraints of the design:
+NezhaVault 是本地自托管的秘密仓库，用于替代云端秘密管理服务在高并发测试/UAT 场景下的大量请求流量
+（例如 3000 个以上无服务器工作节点）。它移除重复的按秘密/按请求计费，也避免把长期云端访问密钥放入工作节点环境。
 
-- **Assembly machine core**: the vault process is AArch64 assembly, linked only against the platform `libSystem` stub because macOS requires a dynamic executable; sockets, file I/O, RNG, time and crypto paths use direct Darwin syscalls, with the libSystem `readpassphrase` helper used only for no-echo terminal passphrase entry.
-- **No Rust, no JSON, no SDKs**: the wire protocol is fixed binary framing with big-endian integers and TLV payloads; the persistent store is a line-oriented text `key=value` file with extension `.nezha`; callers in Go, C, C++, Python, or Flutter speak the raw frames directly.
-- **Zero GUI**: operator interaction is limited to installation/unlock passphrase entry (terminal with echo off, like ssh) and machine-readable socket traffic.
-- **Default-deny**: every request except `HELLO` requires an authenticated capability, a scope bit, and a name-prefix match where applicable.
-- **Metadata-only inspection**: inspection never returns plaintext; only the last four value bytes, timestamps, state and SM3 digests are visible.
-- **Durable audit before reply**: every allowed or denied action is appended to a hash-chained, HMAC-authenticated audit log and `fsync`ed before reply bytes are written. If the core cannot audit or commit, it fails closed.
+设计上的硬性约束：
 
-## 2. High-level topology
+- **汇编机器核心**：仓库进程使用 AArch64 汇编，仅因 macOS 要求动态可执行文件而链接平台 `libSystem` 桩。
+  套接字、文件 I/O、随机数、时间与密码路径全部通过 Darwin 系统调用完成；`libSystem` 的 `readpassphrase` 辅助函数只用于关闭回显的终端口令输入。
+- **无 Rust、无 JSON、无 SDK**：线协议是固定二进制帧，使用大端整数与 TLV 载荷；持久化存储是扩展名为 `.nezha` 的逐行 `key=value` 文本文件；Go、C、C++、Python 或 Flutter 调用方直接发送原始帧。
+- **零 GUI**：操作者交互仅限于安装/解锁口令输入（类似 ssh 的关闭回显终端）以及机器可读的套接字流量。
+- **默认拒绝**：除 `HELLO` 外，每个请求都需要已认证能力、对应权限位，以及在适用时匹配名称前缀。
+- **只返回元数据的检查**：检查操作永不返回明文，只显示值的最后四个字节、时间戳、状态与 SM3 摘要。
+- **回复前持久化审计**：每个允许或拒绝的操作都会追加到带哈希链、HMAC 认证的审计日志，并在写出回复字节前执行 `fsync`。如果核心无法写入审计或提交存储，则失败关闭。
+
+## 2. 总体拓扑
 
 ```text
- Go / C / C++ / Python / Flutter callers (raw binary frames)
+ Go / C / C++ / Python / Flutter 调用方（原始二进制帧）
                                |
-                         AF_UNIX stream
+                         AF_UNIX 字节流
                                |
  +-----------------------------v----------------------------------+
- |                    NezhaVault machine core                     |
+ |                    NezhaVault 机器核心                          |
  |                                                                |
- |  net/         poll reactor, 4096 connection slots, framing     |
- |  proto/       TLV codec, canonical HMAC-SM3 auth verification |
- |  handlers/    request orchestrator, op handlers, staging       |
- |  store/       secret/capability arenas, serializer, parser     |
- |  audit/       append-only chained audit, verification, reads   |
- |  crypto/      SM3, HMAC-SM3, PBKDF2-SM3, KV digest, AES-GCM   |
- |  sys/         memory, hex, decimal, big-endian, syscall I/O    |
+ |  net/         poll 事件循环、4096 连接槽、帧累积与分派         |
+ |  proto/       TLV 编解码、规范 HMAC-SM3 认证验证               |
+ |  handlers/    请求调度、操作处理器、状态暂存                   |
+ |  store/       秘密/能力数组、序列化器、存储解析器              |
+ |  audit/       仅追加哈希链审计、验证与读取                     |
+ |  crypto/      SM3、HMAC-SM3、PBKDF2-SM3、键值摘要、AES-GCM    |
+ |  sys/         内存、十六进制、十进制、大端编码、系统调用 I/O  |
  +--------------+------------------------------+------------------+
                 |                              |
-          store.nezha (text KV)         store.nezha.audit (binary chain)
+          store.nezha（文本键值）       store.nezha.audit（二进制哈希链）
 ```
 
-## 3. Process lifecycle
+## 3. 进程生命周期
 
-### 3.1 Installation (`init`)
+### 3.1 安装（`init`）
 
-1. Parse CLI options and defaults (`store.nezha`, vault id `default`, KDF iterations `100000`).
-2. Refuse if `store.nezha` exists or `<store>.audit` exists (only `ENOENT` proceeds; other open errors fail).
-3. Read the passphrase without echo and confirm it (terminal helper `readpassphrase`, or one line from `--passphrase-fd`). Minimum length 8 bytes.
-4. Generate random 32-byte `salt`, 32-byte `pepper`, nonces and the admin capability secret.
-5. Derive `K_pw = PBKDF2-HMAC-SM3(passphrase, salt, iterations, 32)`.
-6. Compute `verifier = SM3("nezha-verify-v1" || salt || K_pw)`.
-7. Encrypt `pepper` under `K_pw` with AES-256-GCM (AAD `"nezha-pepper-v1"`) and store nonce/ct/tag.
-8. Derive `K_master = HMAC-SM3(K_pw, "nezha-master-v1" || salt || pepper)` and subkeys `K_wrap`, `K_audit`, `K_meta` (Section 5).
-9. Compute `master_fp = SM3("nezha-master-fp-v1" || K_master)`.
-10. Zeroize `K_pw`, `pepper`, `K_master`, passphrase buffer.
-11. Clear in-memory state, create the admin capability (dev `"admin"`, kind admin, scopes `0x07ff`, no expiry, no prefix), wrap its 32-byte secret under `K_wrap`.
-12. Serialize and seal `store.nezha` through the staging writer (write `<store>.tmp`, `fsync`, rename), create empty `<store>.audit`.
-13. Print `vault=<id>`, `admin_cap_id=<16hex>`, `admin_cap_key=<64hex>` once to stdout; wipe the line buffer and secret stack.
+1. 解析命令行选项与默认值（`store.nezha`、仓库标识 `default`、KDF 迭代次数 `100000`）。
+2. 如果 `store.nezha` 已存在或 `<store>.audit` 已存在则拒绝执行（只有 `ENOENT` 才继续，其他打开错误都会失败）。
+3. 关闭回显读取口令并再次确认（终端使用 `readpassphrase`，或通过 `--passphrase-fd` 读取一行）。最小长度为 8 字节。
+4. 生成随机 32 字节 `salt`、32 字节 `pepper`、各 nonce 与管理员能力密钥。
+5. 派生 `K_pw = PBKDF2-HMAC-SM3(passphrase, salt, iterations, 32)`。
+6. 计算 `verifier = SM3("nezha-verify-v1" || salt || K_pw)`。
+7. 在 `K_pw` 下用 AES-256-GCM 加密 `pepper`（AAD 为 `"nezha-pepper-v1"`），保存 nonce/密文/标签。
+8. 派生 `K_master = HMAC-SM3(K_pw, "nezha-master-v1" || salt || pepper)` 以及子密钥 `K_wrap`、`K_audit`、`K_meta`（见第 5 节）。
+9. 计算 `master_fp = SM3("nezha-master-fp-v1" || K_master)`。
+10. 清零 `K_pw`、`pepper`、`K_master` 与口令缓冲区。
+11. 清空内存状态，创建管理员能力（dev 为 `"admin"`、kind 为管理员、scopes 为 `0x07ff`、无有效期、无前缀），并在 `K_wrap` 下包裹其 32 字节密钥。
+12. 通过暂存写入器序列化并密封 `store.nezha`（写 `<store>.tmp`、`fsync`、重命名），创建空的 `<store>.audit`。
+13. 向标准输出一次性打印 `vault=<id>`、`admin_cap_id=<16hex>`、`admin_cap_key=<64hex>`，然后擦除行缓冲区与密钥栈。
 
-### 3.2 Service startup (`serve`)
+### 3.2 服务启动（`serve`）
 
-1. Map `store.nezha` read-only.
-2. Parse header fields and records; reject malformed syntax.
-3. Read the passphrase, derive `K_pw`, verify `verifier` in constant time.
-4. Decrypt `pepper`; derive `K_master`; verify `master_fp`.
-5. Derive subkeys `K_wrap`, `K_audit`, `K_meta`; zeroize `K_pw`, `pepper`, `K_master`, passphrase.
-6. Verify the store seal `meta.mac` over all bytes before the final `meta.mac=` line, requiring the seal line to be exactly the final 74 bytes.
-7. Open/create `<store>.audit`, verify the entire audit chain under `K_audit`; recover head sequence and head hash. Refuse to start on any malformed record or broken link.
-8. Set up the Unix socket: unlink a stale path only if it is a socket, bind, `chmod 0600`, listen, non-blocking mode.
-9. Enter the poll reactor.
+1. 以只读方式映射 `store.nezha`。
+2. 解析头部字段与各条记录；拒绝格式错误的语法。
+3. 读取口令，派生 `K_pw`，以常量时间验证 `verifier`。
+4. 解密 `pepper`，派生 `K_master`，验证 `master_fp`。
+5. 派生 `K_wrap`、`K_audit`、`K_meta`；清零 `K_pw`、`pepper`、`K_master` 与口令。
+6. 验证覆盖最终 `meta.mac=` 行之前全部字节的存储密封，并严格要求密封行正好是最后 74 字节。
+7. 打开/创建 `<store>.audit`，在 `K_audit` 下验证完整审计哈希链，恢复链头序号与链头哈希。任何格式错误记录或断链都会导致拒绝启动。
+8. 初始化 Unix 套接字：仅当旧路径是套接字文件时删除它，绑定、`chmod 0600`、监听并设置非阻塞模式。
+9. 进入 poll 事件循环。
 
-### 3.3 Shutdown
+### 3.3 关闭
 
-`SHUTDOWN` (admin capability) is staged like any request: response body is built, audit record is appended and `fsync`ed, response is written, and only after the write completes does the server stop: close listener and audit fd, unlink the socket, zeroize key material, exit 0.
+`SHUTDOWN`（管理员能力）像其他请求一样走暂存流程：构造响应体，追加审计记录并 `fsync`，写出响应；
+只有在响应写完之后服务器才停止：关闭监听套接字与审计 fd，删除套接字文件，清零密钥材料，以退出码 0 退出。
 
-## 4. Machine-core modules and data structures
+## 4. 机器核心模块与数据结构
 
-### 4.1 Secret arena
+### 4.1 秘密数组
 
-`g_secrets` is a fixed arena of `MAX_SECRETS` (64) records. Each record holds:
+`g_secrets` 是包含 `MAX_SECRETS`（64）条记录的固定数组。每条记录包含：
 
-- `name[64]`, `used`, `version_count` (also the highest version number ever assigned), `active_version` (0 if none);
-- an array of `MAX_VERSIONS` (8) version records (8192-byte stride).
+- `name[64]`、`used`、`version_count`（同时是历史分配过的最高版本号）、`active_version`（无则为 0）；
+- `MAX_VERSIONS`（8）个版本记录组成的数组（每个版本步长 8192 字节）。
 
-A version record holds version number, state, created/changed timestamps, last4, 32-byte SM3 KV digest, ciphertext length, 12-byte nonce, ciphertext buffer (4096), 16-byte GCM tag, and wrapped-DEK envelope (12-byte nonce, 32-byte wrapped DEK, 16-byte tag). Only ciphertext is kept in the arena; plaintext exists only in transient wiped buffers.
+版本记录保存版本号、状态、创建/修改时间戳、`last4`、32 字节 SM3 键值摘要、密文长度、12 字节 nonce、
+4096 字节密文缓冲区、16 字节 GCM 标签以及包裹 DEK 信封（12 字节 nonce、32 字节包裹 DEK、16 字节标签）。
+数组中只保留密文；明文只存在于会被擦除的临时缓冲区。
 
-### 4.2 Capability arena
+### 4.2 能力数组
 
-`g_caps` holds `MAX_CAPS` (128) records of 256 bytes: id (16 ASCII hex), dev id, kind (dev/admin), scopes, created, expires, state, prefix, fingerprint (`SM3("nezha-cap-fp-v1" || cap_secret)`), and wrapped secret (nonce12 + ct32 + tag16). Raw capability secrets are never stored.
+`g_caps` 保存 `MAX_CAPS`（128）条 256 字节记录：id（16 个 ASCII 十六进制字符）、开发者标识、类型（开发者/管理员）、
+权限范围、创建时间、过期时间、状态、前缀、指纹（`SM3("nezha-cap-fp-v1" || cap_secret)`）以及
+包裹密钥（nonce12 + ct32 + tag16）。原始能力密钥永远不会保存。
 
-### 4.3 Connection slab
+### 4.3 连接槽数组
 
-`g_conns` has `MAX_CONNS` (4096) slots of 16448 bytes: fd, state (free/read/write), read accumulator, response length/sent counters, peer uid slot, flags, 8192-byte read buffer, 8192-byte write buffer. A slot is zeroized on close and on reuse.
+`g_conns` 包含 `MAX_CONNS`（4096）个 16448 字节槽位：fd、状态（空闲/读取/写入）、已读累计长度、
+响应长度与已发送计数、对端 uid 槽位、标志、8192 字节读缓冲区与 8192 字节写缓冲区。
+槽位在关闭与复用时都会清零。
 
-### 4.4 Request scratch
+### 4.4 请求暂存结构
 
-`_g_req` is a 160-byte decoded request structure holding pointers/lengths into the current connection read buffer for `NAME`, `VALUE`, `DEV_ID`, `NAME_PREFIX`, `CAP_ID`, `VERSION`, `SCOPES`, `EXPIRES`, audit sequence/count and presence flags.
+`_g_req` 是 160 字节的已解码请求结构，保存指向当前连接读缓冲区的指针/长度，覆盖 `NAME`、`VALUE`、
+`DEV_ID`、`NAME_PREFIX`、`CAP_ID`、`VERSION`、`SCOPES`、`EXPIRES`、审计序号/计数以及存在标志。
 
-## 5. Cryptographic core
+## 5. 密码核心
 
-### 5.1 Primitives implemented in assembly
+### 5.1 汇编实现的原语
 
-- **SM3** (GB/T 32905-2016): full compression, streaming update/final, verified against `SM3("abc") = 66c7f0f4...` and 64-byte inputs.
-- **HMAC-SM3**: RFC 2104 construction with 64-byte block size and constant-time verification.
-- **PBKDF2-HMAC-SM3**: one 32-byte output block; optimized with precomputed inner/outer state templates and two SM3 compressions per iteration after the block 1 setup.
-- **AES-256**: scalar key expansion, ARMv8 `AESE`/`AESMC` round instructions with the correct key-order mapping for ARM round-key semantics.
-- **AES-256-GCM**: 96-bit nonce, `J0 = nonce || 0x00000001`, 32-bit counter increments, GHASH over AAD and ciphertext with bitwise GF(2^128) multiplication, 128-bit tag comparison in constant time.
-- **CSPRNG**: Darwin `getentropy` syscall for all salts, keys, nonces and capability secrets.
-- **SM3 KV digest**: `SM3(hex(key) : hex(value))` where both key and value are lower-case hex-encoded and separated by ASCII `:`.
+- **SM3**（GB/T 32905-2016）：完整压缩、流式更新/最终化，已用 `SM3("abc") = 66c7f0f4...` 与 64 字节输入向量验证。
+- **HMAC-SM3**：RFC 2104 构造，64 字节分组，常量时间验证。
+- **PBKDF2-HMAC-SM3**：输出单个 32 字节块；使用预计算的内/外部状态模板优化，第一块初始化后每轮仅需两次 SM3 压缩。
+- **AES-256**：标量密钥扩展，使用 ARMv8 `AESE`/`AESMC` 轮指令，并按 ARM 轮密钥语义采用正确的密钥顺序。
+- **AES-256-GCM**：96 位 nonce，`J0 = nonce || 0x00000001`，32 位计数器递增，AAD 与密文上的 GHASH 使用逐位 GF(2^128) 乘法，128 位标签使用常量时间比较。
+- **CSPRNG**：所有盐、密钥、nonce 与能力密钥均来自 Darwin `getentropy` 系统调用。
+- **SM3 键值摘要**：`SM3(hex(key) : hex(value))`，键和值都使用小写十六进制编码，中间以 ASCII `:` 分隔。
 
-### 5.2 Key hierarchy
+### 5.2 密钥层级
 
 - `K_pw = PBKDF2-HMAC-SM3(passphrase, salt, iterations, 32)`
 - `verifier = SM3("nezha-verify-v1" || salt || K_pw)`
-- `pepper`: 32 random bytes, stored AES-256-GCM encrypted under `K_pw`, AAD `"nezha-pepper-v1"`
+- `pepper`：32 字节随机数，使用 `K_pw` 加密保存，AAD 为 `"nezha-pepper-v1"`
 - `K_master = HMAC-SM3(K_pw, "nezha-master-v1" || salt || pepper)`
 - `master_fp = SM3("nezha-master-fp-v1" || K_master)`
 - `K_wrap  = HMAC-SM3(K_master, "nezha-wrap-v1")`
 - `K_audit = HMAC-SM3(K_master, "nezha-audit-v1")`
 - `K_meta  = HMAC-SM3(K_master, "nezha-meta-v1")`
 
-`K_wrap` wraps per-version random 32-byte DEKs and 32-byte capability secrets. `K_meta` authenticates the store seal. `K_audit` authenticates audit entry hashes. The master key itself never leaves the process, is never accepted as a wire credential, and is not an API that dumps all secrets. The admin capability is a separate 32-byte token whose HMAC authenticates control requests; it is stored wrapped under `K_wrap`.
+`K_wrap` 包裹每个版本的随机 32 字节 DEK 与 32 字节能力密钥。`K_meta` 认证存储密封。`K_audit` 认证审计条目哈希。
+主密钥本身永不离开进程，永不作为线协议凭据接受，也不存在“导出全部秘密”的 API。
+管理员能力是另一个独立的 32 字节令牌，通过 HMAC 认证控制请求，并在 `K_wrap` 下包裹保存。
 
-Full AAD encodings and capability scope rules are in [KEYS_AND_CAPABILITIES.md](KEYS_AND_CAPABILITIES.md).
+完整 AAD 编码与能力权限规则见 [`KEYS_AND_CAPABILITIES.md`](KEYS_AND_CAPABILITIES.md)。
 
-## 6. Request processing pipeline
+## 6. 请求处理流水线
 
-For each complete frame on a connection:
+对于连接上的每个完整帧：
 
-1. **Reset scratch** (`_g_req`, response builder length, audit target fields, authenticated cap index, stage flag, status).
-2. **Header parse** (`magic`, proto, opcode, flags, lengths, request id, timestamp, nonce). `request_id` is captured before validation so malformed frames still echo it.
-3. **Auth envelope decode** and **audit identity construction** (`anon`, `admin:<principal>`, `dev:<principal>:<cap_id>`). Malformed envelopes become `E_PROTO` with `who=anon`.
-4. **TLV parse** into `_g_req`; validate names/ids/prefixes/cap ids and reject duplicate known tags. Unknown tags are skipped.
-5. **Authentication** for non-HELLO: capability lookup, kind check, principal equality, state/expiry checks, unwrap capability secret with `K_wrap` and verify fingerprint, verify HMAC-SM3 over the canonical transcript, check timestamp window, check/record nonce in the replay ring.
-6. **Authorization**: required scope bit via opcode table; for secret ops, capability name-prefix match.
-7. **Dispatch** to the opcode handler. Read-only handlers build the response body. Mutating handlers:
-   - snapshot the secret + capability arenas (`_state_backup`),
-   - apply the transition in memory,
-   - stage a complete new store image to `<store>.tmp` and `fsync` it (`_store_stage`),
-   - set the stage flag.
-8. **Outcome finalization**:
-   - If success: decision=ALLOW, reason=0. If the TLV response overflowed, convert to `E_LIMIT` and restore/unlink the staged mutation.
-   - If denied: decision=DENY, reason=status; restore snapshot and unlink staged file if any; replace body with `TAG_REASON` u16.
-9. **Durable audit**: build the audit record from global who/what(name)/version/when(now)/status, append and `fsync`. Failure triggers `_fatal_exit(11)` (fail-stop, no reply).
-10. **Commit**: for allowed staged mutations, atomically `rename(<store>.tmp, store.nezha)`. Rename failure triggers `_fatal_exit(17)` (fail-stop, no reply). Read-only successes skip commit.
-11. **Reply**: write the 32-byte response header (including `audit_seq`) and body into the connection write buffer, reassemble by the reactor, zeroize the response body and write buffer after transmission, then shift any pipelined leftover frames and process the next complete frame.
+1. **重置暂存状态**（`_g_req`、响应构造长度、审计目标字段、已认证能力索引、暂存标志、状态码）。
+2. **解析头部**（`magic`、proto、opcode、flags、长度、request id、timestamp、nonce）。`request_id` 在校验前捕获，因此畸形帧仍能回显请求编号。
+3. **解析认证信封**并**构造审计身份**（`anon`、`admin:<principal>`、`dev:<principal>:<cap_id>`）。畸形信封会转为 `E_PROTO`，`who=anon`。
+4. **解析 TLV** 到 `_g_req`；校验名称/标识/前缀/能力编号，并拒绝重复的已知标签。未知标签跳过。
+5. **认证**非 `HELLO` 请求：查找能力、检查类型、主体一致性、状态/有效期，使用 `K_wrap` 解包能力密钥并验证指纹，验证规范转录上的 HMAC-SM3，检查时间戳窗口，并在重放环中检查/记录 nonce。
+6. **授权**：按操作码表检查所需权限位；对于秘密操作，检查能力名称前缀匹配。
+7. **分派**到操作码处理器。只读处理器构造响应体。修改型处理器：
+   - 备份秘密与能力数组（`_state_backup`）；
+   - 在内存中应用状态转换；
+   - 把完整的新存储映像暂存到 `<store>.tmp` 并 `fsync`（`_store_stage`）；
+   - 设置暂存标志。
+8. **结果收尾**：
+   - 如果成功：decision=ALLOW、reason=0。如果 TLV 响应溢出，转为 `E_LIMIT`，恢复并删除已暂存的修改。
+   - 如果拒绝：decision=DENY、reason=status；恢复快照并删除暂存文件（如有）；用 `TAG_REASON` u16 替换响应体。
+9. **持久化审计**：根据全局 who/what(name)/version/when(now)/status 构造审计记录，追加并 `fsync`。失败会触发 `_fatal_exit(11)`（停机保护，不发送回复）。
+10. **提交**：对于允许的暂存修改，原子执行 `rename(<store>.tmp, store.nezha)`。重命名失败会触发 `_fatal_exit(17)`（停机保护，不发送回复）。只读成功请求跳过提交。
+11. **回复**：把 32 字节响应头（包含 `audit_seq`）与响应体写入连接写缓冲区，由事件循环完成发送；发送后清零响应体与写缓冲区，然后移动任何流水线残留帧并处理下一个完整帧。
 
-This ordering gives the pre-reply invariant: no allowed or denied response bytes are sent until the corresponding audit record is durable. See [AUDIT_PIPELINE.md](AUDIT_PIPELINE.md) for the proof-oriented description.
+该顺序建立了回复前不变量：在对应审计记录持久化之前，不会发送任何允许或拒绝的响应字节。
+面向证明的说明见 [`AUDIT_PIPELINE.md`](AUDIT_PIPELINE.md)。
 
-## 7. Reactor and concurrency model
+## 7. Reactor 与并发模型
 
-- Single process, single event loop using `poll(2)` through direct syscall.
-- Listening socket and accepted client sockets are non-blocking; `SO_NOSIGPIPE` is set on accepted sockets to avoid process termination on peer close.
-- The poll set is rebuilt per iteration from the 4096-slot connection slab; a slot is never reused without zeroization.
-- Read paths accumulate into per-connection 8192-byte buffers, validate the 48-byte header as soon as it is available, detect total frame size, and dispatch only when the complete frame is present.
-- Up to 4096 simultaneous keep-alive connections are supported. This covers bursts from 3000+ serverless workers while avoiding thread-per-connection overhead. Per-request `fsync` for audit durability is the dominant throughput cost; scale-out can shard vault instances by secret namespace or replace per-record fsync with group-commit barriers that still complete before replies.
-- Pipelined frames on one connection are processed in order. Consumed request bytes are explicitly zeroized before leftover bytes are moved to the front of the read buffer. Responses are written fully before the next pipelined frame is processed.
-- Protocol violations (`bad magic`, bad proto, oversized lengths) generate an audited `E_PROTO` response, mark the connection close-after-write, and zeroize the accumulated read buffer.
+- 单进程、单事件循环，通过直接系统调用使用 `poll(2)`。
+- 监听套接字与已接受的客户端套接字均为非阻塞；已接受套接字设置 `SO_NOSIGPIPE`，避免对端关闭时进程被终止。
+- 每次迭代都根据 4096 槽连接数组重建 poll 集合；槽位未经清零绝不会被复用。
+- 读路径把数据累积到每连接 8192 字节缓冲区中，48 字节头一旦可用就立即校验，确定完整帧长度，并且只在完整帧到齐后分派。
+- 支持最多 4096 条同时存活的长连接。该容量覆盖 3000 个以上无服务器工作节点的突发流量，同时避免每连接一线程的开销。
+  每条请求为审计持久化执行 `fsync` 是主要吞吐成本；扩展时可以按秘密命名空间分片仓库实例，或改成仍在回复前完成的组提交屏障。
+- 同一条连接上的流水线帧按顺序处理。已消费的请求字节会先显式清零，再把剩余字节移到读缓冲区前端。一个响应完整写出后才会处理下一个流水线帧。
+- 协议违规（`bad magic`、非法 proto、超长长度）会生成一条带审计的 `E_PROTO` 响应，把连接标记为写后关闭，并清零累积的读缓冲区。
 
-## 8. Memory zeroization
+## 8. 内存清零
 
-The core treats zeroization as part of the cryptographic contract rather than an optimization:
+核心把清零视为密码学契约的一部分，而不是优化选项：
 
-- `secure_zero` performs explicit stores (zero-register 64-bit loop plus byte tail) followed by `dmb ishst`, and is used on:
-  - passphrase buffer, `K_pw`, `K_master`, `pepper`, pepper ciphertext/nonce/tag copies on shutdown/fail-stop;
-  - stack-local DEK, AAD buffers, HMAC context, capability secret and computed MAC buffers in encrypt/decrypt/auth paths;
-  - decrypted plaintext scratch (`g_secret_tmp`), response body builder (`g_resp_body`), and per-connection write buffer after transmission;
-  - consumed request frame bytes in the connection read buffer after processing;
-  - capability secret copies after response construction and after auth unwrap;
-  - init output line buffer containing admin key hex and the temporary secret stack;
-  - connection slot and its buffers on close.
-- All ciphertext/key-wrap state in the long-lived arenas is either ciphertext or wrapped key material; raw DEKs, raw capability secrets, and plaintext exist only in transient wiped buffers on the stack or designated scratch globals.
-- On fatal audit or commit failure, `_fatal_exit` zeroizes key material and all pepper envelope buffers before exiting.
+- `secure_zero` 执行显式存储（64 位零寄存器循环加字节尾部）并随后执行 `dmb ishst`，用于：
+  - 停机/失败关闭时的口令缓冲区、`K_pw`、`K_master`、`pepper` 以及 pepper 密文/nonce/标签副本；
+  - 加密/解密/认证路径中的栈上 DEK、AAD 缓冲区、HMAC 上下文、能力密钥与计算出的 MAC 缓冲区；
+  - 解密明文暂存（`g_secret_tmp`）、响应体构造缓冲区（`g_resp_body`）以及发送后的每连接写缓冲区；
+  - 处理完成后连接读缓冲区中已消费的请求帧字节；
+  - 响应构造完成后与认证解包后的能力密钥副本；
+  - 包含管理员密钥十六进制的初始化输出行缓冲区与临时密钥栈；
+  - 关闭时的连接槽及其缓冲区。
+- 长生命周期数组中的密码状态只会是密文或被包裹密钥材料；原始 DEK、原始能力密钥与明文只存在于栈或指定暂存全局缓冲区中，并在使用后擦除。
+- 发生致命审计或提交失败时，`_fatal_exit` 会在退出前清零密钥材料与所有 pepper 信封缓冲区。
 
-Deployments should disable swap or use encrypted swap for the host; the core does not rely on swapping behavior for its confidentiality properties.
+部署时应关闭 swap 或为宿主机启用加密 swap；核心的机密性不依赖 swap 行为。
 
-## 9. Persistence and atomic update protocol
+## 9. 持久化与原子更新协议
 
-- `store.nezha` is a self-contained text file with `key=value` lines, no JSON, ending with a single `meta.mac=` line.
-- Updates never edit the live store in place. The core serializes the entire next state to `<store>.tmp` (mode 0600), updating an HMAC-SM3 seal context line by line, finalizes `meta.mac`, `fsync`s the temp file, then performs the audit append/fsync, then `rename(2)`s the temp file over `store.nezha`.
-- Read-only operations and denied operations never touch the store.
-- Loading verifies syntax, header fields, record field bounds, the store seal (over all bytes preceding the final 74-byte `meta.mac=` line), then reconstructs derived fields (`active_version` from version states) and the audit chain before serving.
-- Full field definitions and the exact SM3 KV digest formula are in [STORE_FORMAT.md](STORE_FORMAT.md).
+- `store.nezha` 是自包含的文本文件，逐行 `key=value`，不含 JSON，末尾仅有一行 `meta.mac=`。
+- 更新从不原地修改正在使用的存储。核心把完整下一状态序列化到 `<store>.tmp`（模式 0600），逐行更新 HMAC-SM3 密封上下文，
+  完成 `meta.mac`，对临时文件执行 `fsync`，然后追加并 `fsync` 审计记录，最后用 `rename(2)` 覆盖 `store.nezha`。
+- 只读操作与被拒绝的操作永远不会改动存储。
+- 加载时会校验语法、头部字段、记录字段边界、存储密封（覆盖最终 74 字节 `meta.mac=` 行之前的全部字节），
+  然后重建派生字段（根据版本状态得到 `active_version`）并验证审计链，之后才开始服务。
+- 完整字段定义与精确 SM3 键值摘要公式见 [`STORE_FORMAT.md`](STORE_FORMAT.md)。
 
-## 10. Scaling, portability, and operational notes
+## 10. 扩展性、可移植性与运维说明
 
-- **Scale**: the core is designed for thousands of sequential and hundreds-to-thousands of concurrent local workers; connections are cheap buffers, not threads. Request bodies and secrets are bounded small values (4096 bytes), keeping per-connection memory at ~16.5 KB.
-- **Portability**: `src/common/sys.inc` isolates syscall numbers and ABI constants while `nezha.inc` holds protocol and structure constants. The only platform-specific instructions are ARMv8 AES (`aese`/`aesmc`); SM3, GHASH, PBKDF2 and framing are architecture-neutral assembly logic. A Linux port requires a syscall table/ABI shim for Darwin-specific `getentropy`, `stat` layout, and socket option names.
-- **Operations**: run one process per trust domain/store; keep the vault user separate from callers where possible; protect the Unix socket by directory permissions and mode 0600; supply the passphrase through a terminal or a protected file descriptor (`--passphrase-fd`) for service managers; back up both `store.nezha` and the audit log; use graceful `SHUTDOWN` for maintenance (if killed by a signal, the next start removes a stale socket path only when it is a socket file).
+- **扩展性**：核心面向数千个顺序请求以及数百到数千并发本地工作节点设计；连接是廉价缓冲区，不是线程。
+  请求体与秘密值都有界且较小（4096 字节），使每连接内存约 16.5 KB。
+- **可移植性**：`src/common/sys.inc` 隔离系统调用号与 ABI 常量，`nezha.inc` 保存协议与结构常量。
+  唯一与平台相关的指令是 ARMv8 AES（`aese`/`aesmc`）；SM3、GHASH、PBKDF2 与分帧逻辑都是架构无关的汇编逻辑。
+  移植到 Linux 需要为 Darwin 特有的 `getentropy`、`stat` 布局与套接字选项名称提供系统调用表/ABI 适配层。
+- **运维**：每个信任域/存储运行一个进程；尽可能让仓库用户与调用方分离；通过目录权限与 0600 模式保护 Unix 套接字；
+  服务管理器通过终端或受保护的 fd 提供口令（`--passphrase-fd`）；同时备份 `store.nezha` 与审计日志；
+  维护时使用优雅 `SHUTDOWN`（如果被信号杀死，下次启动只会在旧路径确实是套接字文件时删除它）。
 
-## 11. Threat model summary
+## 11. 威胁模型摘要
 
-Protected:
+已防护：
 
-- **Store at rest**: theft of `store.nezha` does not reveal plaintext secrets without the passphrase; salt is stored but pepper is encrypted under the passphrase-derived key; all secret values and DEKs are AES-256-GCM encrypted and metadata-bound with AAD.
-- **Unauthorized callers**: local socket mode 0600 plus per-request HMAC-SM3 capability authentication, scopes, prefixes, expiry, timestamp and replay checks.
-- **Capability leakage**: developer capabilities cannot exceed their grant; revocation/rotation zeroizes wrapped capability keys; rotation invalidates the old id.
-- **Tampering**: store edits fail the `K_meta` seal; audit edits/truncation/reordering fail the SM3 chain and `K_audit` MACs.
-- **Bulk exfiltration via inspection**: inspect/list only expose metadata and digests; no bulk plaintext endpoint exists; individual reads are scope-checked and audited.
-- **Crash consistency**: staged temp file + fsync, audit fsync before reply, atomic rename; startup rejects broken stores or audit chains.
+- **静态存储**：窃取 `store.nezha` 在没有口令时不会泄露明文秘密；盐明文保存，但 pepper 在口令派生密钥下加密；
+  所有秘密值与 DEK 都使用 AES-256-GCM 加密，并通过 AAD 绑定元数据。
+- **未授权调用方**：本地套接字 0600 模式，加上逐请求 HMAC-SM3 能力认证、权限范围、名称前缀、有效期、时间戳与重放检查。
+- **能力泄露**：开发者能力无法超越其授权范围；吊销/轮换会清零包裹能力密钥；轮换会使旧编号立即失效。
+- **篡改**：修改存储会导致 `K_meta` 密封失败；修改/截断/重排审计记录会导致 SM3 哈希链与 `K_audit` MAC 验证失败。
+- **通过检查接口批量导出**：检查/列表只暴露元数据与摘要；不存在批量明文接口；单次读取受权限检查并写入审计。
+- **崩溃一致性**：暂存临时文件 + `fsync`、回复前审计 `fsync`、原子重命名；启动时拒绝损坏的存储或审计链。
 
-Out of scope / residual risks:
+不在范围内 / 残余风险：
 
-- A compromised host or same-user process with debugger access can inspect process memory while unlocked; the core mitigates persistence with zeroization but cannot defeat a privileged attacker.
-- The admin capability is a bearer token; if captured, it grants control until the store is re-installed or the capability is protected. Keep it offline and audit its use.
-- AF_UNIX transport is local-only and unencrypted at the OS level; any TCP gateway is outside this core and must provide its own authenticated encryption.
-- Denial of service by a local user with socket access is limited by capability auth but not fully prevented.
+- 被攻陷的宿主机或具有调试器访问权限的同用户进程可以在仓库解锁期间检查进程内存；
+  核心通过清零减轻持久化残留，但无法抵御特权攻击者。
+- 管理员能力是持有者令牌；一旦被捕获，它会在重新安装存储或采取保护措施前授予控制权。请离线保管并审计其使用。
+- `AF_UNIX` 传输仅限本地，在操作系统层面不加密；任何 TCP 网关都不属于本核心范围，必须自行提供认证加密。
+- 拥有套接字访问权限的本地用户发起的拒绝服务受能力认证限制，但无法完全阻止。
