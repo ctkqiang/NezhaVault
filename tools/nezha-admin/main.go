@@ -187,6 +187,7 @@ func tlv(tag uint16, val []byte) []byte {
 }
 
 func tlvBytes(tag uint16, val []byte) []byte { return tlv(tag, val) }
+
 // 把 32 位整数按大端序编码为 4 字节后包装成 TLV。
 // 用于版本号、权限位与计数等字段的请求体构造。
 func tlvU32(tag uint16, v uint32) []byte {
@@ -194,6 +195,7 @@ func tlvU32(tag uint16, v uint32) []byte {
 	binary.BigEndian.PutUint32(b[:], v)
 	return tlv(tag, b[:])
 }
+
 // 把 64 位整数按大端序编码为 8 字节后包装成 TLV。
 // 用于时间戳、能力有效期与审计起始序号等字段。
 func tlvU64(tag uint16, v uint64) []byte {
@@ -234,12 +236,12 @@ func parseTLVs(b []byte) ([]tlvPair, error) {
 // 保存单条套接字连接与管理员认证信息的客户端状态。
 // client 记录自增请求编号，并在每个请求中生成随机数与时间戳用于构造认证块。
 type client struct {
-	conn      net.Conn
-	rid       uint64
-	adminID   string
-	adminKey  []byte
-	hasAdmin  bool
-	verbose   bool
+	conn     net.Conn
+	rid      uint64
+	adminID  string
+	adminKey []byte
+	hasAdmin bool
+	verbose  bool
 }
 
 // 发送一个 NZV1 请求帧并读取完整响应。
@@ -605,11 +607,23 @@ func hasFlag(args []string, name string) bool {
 	}
 	return false
 }
+
 // 从字节切片读取大端序 32 位整数。
 // 切片长度不足 4 字节时返回 0，用于打印 GET 响应版本号的调试信息。
-func beU32(b []byte) uint32 { if len(b) < 4 { return 0 }; return binary.BigEndian.Uint32(b) }
+func beU32(b []byte) uint32 {
+	if len(b) < 4 {
+		return 0
+	}
+	return binary.BigEndian.Uint32(b)
+}
+
 // 从字节切片读取首字节。
 // 切片为空时返回 0，用于打印版本状态等单字节字段。
-func beU8(b []byte) uint8 { if len(b) < 1 { return 0 }; return b[0] }
+func beU8(b []byte) uint8 {
+	if len(b) < 1 {
+		return 0
+	}
+	return b[0]
+}
 
 var _ = bytes.Equal
