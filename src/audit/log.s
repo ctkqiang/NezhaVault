@@ -144,11 +144,8 @@ _audit_append:
     bl      _write_all
     cbnz    x0, .Laa_fail_trunc
 
-.Laa_fsync_retry:
     mov     x0, x27
-    SYS     SYS_fsync
-    cmp     x0, #-EINTR
-    b.eq    .Laa_fsync_retry
+    bl      _fsync_durable
     cmp     x0, #0
     b.lt    .Laa_fail_trunc
     adrp    x0, _g_audit_seq@PAGE

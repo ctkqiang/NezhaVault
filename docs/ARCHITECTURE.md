@@ -11,7 +11,7 @@
 
 - **汇编机器核心**：仓库进程使用 AArch64 汇编，仅因 macOS 要求动态可执行文件而链接平台 `libSystem` 桩。
   套接字、文件 I/O、随机数、时间与密码路径全部通过 Darwin 系统调用完成；`libSystem` 的 `readpassphrase` 辅助函数只用于关闭回显的终端口令输入。
-- **无 Rust、无 JSON、无 SDK**：线协议是固定二进制帧，使用大端整数与 TLV 载荷；持久化存储是扩展名为 `.nezha` 的逐行 `key=value` 文本文件；Go、C、C++、Python 或 Flutter 调用方直接发送原始帧。
+- **无 Rust、无 JSON、无 SDK、无 SQLite**：线协议是固定二进制帧，使用大端整数与 TLV 载荷；持久化存储是扩展名为 `.nezha` 的全文件 AES-256-GCM 加密容器（`NZS2`，4096 字节分桶填充，零明文元数据）；Go、C、C++、Python 或 Flutter 调用方直接发送原始帧。
 - **零 GUI**：操作者交互仅限于安装/解锁口令输入（类似 ssh 的关闭回显终端）以及机器可读的套接字流量。
 - **默认拒绝**：除 `HELLO` 外，每个请求都需要已认证能力、对应权限位，以及在适用时匹配名称前缀。
 - **只返回元数据的检查**：检查操作永不返回明文，只显示值的最后四个字节、时间戳、状态与 SM3 摘要。
@@ -36,7 +36,7 @@
  |  sys/         内存、十六进制、十进制、大端编码、系统调用 I/O  |
  +--------------+------------------------------+------------------+
                 |                              |
-          store.nezha（文本键值）       store.nezha.audit（二进制哈希链）
+          store.nezha（NZS2 加密容器）  store.nezha.audit（二进制哈希链）
 ```
 
 ## 3. 进程生命周期
@@ -50,21 +50,21 @@
 5. 派生 `K_pw = PBKDF2-HMAC-SM3(passphrase, salt, iterations, 32)`。
 6. 计算 `verifier = SM3("nezha-verify-v1" || salt || K_pw)`。
 7. 在 `K_pw` 下用 AES-256-GCM 加密 `pepper`（AAD 为 `"nezha-pepper-v1"`），保存 nonce/密文/标签。
-8. 派生 `K_master = HMAC-SM3(K_pw, "nezha-master-v1" || salt || pepper)` 以及子密钥 `K_wrap`、`K_audit`、`K_meta`（见第 5 节）。
+8. 派生 `K_master = HMAC-SM3(K_pw, "nezha-master-v1" || salt || pepper)` 以及子密钥 `K_wrap`、`K_audit`、`K_meta`、`K_store`（见第 5 节）。
 9. 计算 `master_fp = SM3("nezha-master-fp-v1" || K_master)`。
 10. 清零 `K_pw`、`pepper`、`K_master` 与口令缓冲区。
 11. 清空内存状态，创建管理员能力（dev 为 `"admin"`、kind 为管理员、scopes 为 `0x07ff`、无有效期、无前缀），并在 `K_wrap` 下包裹其 32 字节密钥。
-12. 通过暂存写入器序列化并密封 `store.nezha`（写 `<store>.tmp`、`fsync`、重命名），创建空的 `<store>.audit`。
+12. 通过暂存写入器在私有内存中序列化并加密封装 `NZS2` 存储（4096 字节分桶填充、写 `<store>.tmp`、`F_FULLFSYNC`、原子重命名、父目录 `fsync`），创建空的 `<store>.audit` 并同步父目录。
 13. 向标准输出一次性打印 `vault=<id>`、`admin_cap_id=<16hex>`、`admin_cap_key=<64hex>`，然后擦除行缓冲区与密钥栈。
 
 ### 3.2 服务启动（`serve`）
 
-1. 以只读方式映射 `store.nezha`。
-2. 解析头部字段与各条记录；拒绝格式错误的语法。
+1. 忽略 `SIGPIPE` 防止对端断开导致守护进程异常退出，将 `store.nezha` 读入私有匿名内存缓冲区（`O_NOFOLLOW`）。
+2. 检查前 4 字节魔数：若为 `"NZS2"` 则解析 192 字节外层二进制头并检查 4096 字节对齐；否则按旧版 v1 文本兼容路径解析头部与记录。
 3. 读取口令，派生 `K_pw`，以常量时间验证 `verifier`。
 4. 解密 `pepper`，派生 `K_master`，验证 `master_fp`。
-5. 派生 `K_wrap`、`K_audit`、`K_meta`；清零 `K_pw`、`pepper`、`K_master` 与口令。
-6. 验证覆盖最终 `meta.mac=` 行之前全部字节的存储密封，并严格要求密封行正好是最后 74 字节。
+5. 派生 `K_wrap`、`K_audit`、`K_meta`、`K_store`；清零 `K_pw`、`pepper`、`K_master` 与口令；对常驻密钥页调用 `mlock()` 防止换出到交换分区。
+6. 若为 `NZS2`，用 `K_store` 原地执行外层 AES-256-GCM 解密与全零填充校验，再解析内层文本；随后验证内层 `meta.mac=`（严格要求最后 74 字节），并立即擦除释放加载缓冲区。
 7. 打开/创建 `<store>.audit`，在 `K_audit` 下验证完整审计哈希链，恢复链头序号与链头哈希。任何格式错误记录或断链都会导致拒绝启动。
 8. 初始化 Unix 套接字：仅当旧路径是套接字文件时删除它，绑定、`chmod 0600`、监听并设置非阻塞模式。
 9. 进入 poll 事件循环。
@@ -126,8 +126,9 @@
 - `K_wrap  = HMAC-SM3(K_master, "nezha-wrap-v1")`
 - `K_audit = HMAC-SM3(K_master, "nezha-audit-v1")`
 - `K_meta  = HMAC-SM3(K_master, "nezha-meta-v1")`
+- `K_store = HMAC-SM3(K_master, "nezha-store-v2")`
 
-`K_wrap` 包裹每个版本的随机 32 字节 DEK 与 32 字节能力密钥。`K_meta` 认证存储密封。`K_audit` 认证审计条目哈希。
+`K_wrap` 包裹每个版本的随机 32 字节 DEK 与 32 字节能力密钥。`K_meta` 认证内层存储密封。`K_store` 使用 AES-256-GCM 加密并认证整份 `NZS2` 磁盘存储文件。`K_audit` 认证审计条目哈希。
 主密钥本身永不离开进程，永不作为线协议凭据接受，也不存在“导出全部秘密”的 API。
 管理员能力是另一个独立的 32 字节令牌，通过 HMAC 认证控制请求，并在 `K_wrap` 下包裹保存。
 
@@ -188,12 +189,10 @@
 
 ## 9. 持久化与原子更新协议
 
-- `store.nezha` 是自包含的文本文件，逐行 `key=value`，不含 JSON，末尾仅有一行 `meta.mac=`。
-- 更新从不原地修改正在使用的存储。核心把完整下一状态序列化到 `<store>.tmp`（模式 0600），逐行更新 HMAC-SM3 密封上下文，
-  完成 `meta.mac`，对临时文件执行 `fsync`，然后追加并 `fsync` 审计记录，最后用 `rename(2)` 覆盖 `store.nezha`。
+- `store.nezha` 默认以全文件加密容器 `NZS2` 持久化（192 字节大端二进制头 + 4096 字节对齐 AES-256-GCM 密文 + 16 字节标签），磁盘不泄漏任何秘密名、开发者 ID、时间戳或 `last4` 元数据；同时向下兼容加载旧版 v1 文本存储并在下次写入时自动升级。
+- 更新从不原地修改正在使用的存储。核心在私有内存中序列化内层状态并计算 `meta.mac`，按 4096 字节补零填充并用 `K_store` + 新随机 `outer_nonce` 加密，写入 `<store>.tmp`（`O_NOFOLLOW`、模式 `0600`）并调用 `F_FULLFSYNC`（回退 `fsync`），随后追加并 `F_FULLFSYNC` 审计记录，最后用 `rename(2)` 原子替换 `store.nezha` 并对父目录执行 `fsync`。
 - 只读操作与被拒绝的操作永远不会改动存储。
-- 加载时会校验语法、头部字段、记录字段边界、存储密封（覆盖最终 74 字节 `meta.mac=` 行之前的全部字节），
-  然后重建派生字段（根据版本状态得到 `active_version`）并验证审计链，之后才开始服务。
+- 加载时会校验外层头部、外层 GCM 标签、全零填充、内层语法、字段边界与 `meta.mac`，随后擦除加载缓冲、重建 `active_version` 并验证审计链，之后才开始服务。
 - 完整字段定义与精确 SM3 键值摘要公式见 [`STORE_FORMAT.md`](STORE_FORMAT.md)。
 
 ## 10. 扩展性、可移植性与运维说明

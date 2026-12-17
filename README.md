@@ -19,8 +19,8 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 - **版本化秘密状态机**：`PUT` 生成单调递增的新版本；默认读取唯一活跃版本，弃用版本需要显式版本选择与额外权限位。
 - **能力密钥模型**：管理员能力签发带权限位、名称前缀与有效期的开发者能力；支持轮换、吊销与重放保护。
 - **只返回元数据的检查**：`INSPECT` 与 `LIST` 只显示状态、时间、末四位与 SM3 摘要，永不返回明文。
-- **回复前持久化审计**：允许与拒绝的每个请求都会先写入哈希链审计日志并 `fsync`，再发送任何回复字节。
-- **文本存储**：磁盘状态保存在 `store.nezha` 文本键值文件中，每行 `key=value`，末尾带 HMAC-SM3 密封。
+- **回复前持久化审计**：允许与拒绝的每个请求都会先写入哈希链审计日志并执行 `F_FULLFSYNC` 落盘，再发送任何回复字节。
+- **全文件加密存储（`NZS2`）**：磁盘状态保存为 `store.nezha` 全文件 AES-256-GCM 密封容器，4096 字节分桶填充，无任何明文元数据（密钥名、开发者 ID、时间戳、`last4` 等全部密文不可见），并通过 `F_FULLFSYNC` + 父目录 `fsync` + `mlock()` 保障生产级抗掉电与防换出；向下兼容自动升级旧版 v1 存储。
 - **无 SDK**：协议是固定长度头部加 TLV 载荷，任何能打开 Unix 套接字的程序都可以直接构造请求帧。
 
 > ⚠️ `init` 输出的 `admin_cap_key` 只在初始化时出现一次，请按秘密妥善离线保存。
@@ -60,6 +60,7 @@ make build      # 构建 build/nezha-vault 与 build/nezha-admin（默认目标�
 make demo       # 在临时目录一键演示 init/start/put/get/cap-issue/audit/stop
 make vault      # 仅构建 build/nezha-vault（AArch64 汇编核心）
 make admin      # 仅构建 build/nezha-admin（可选 Go 调用工具）
+make cross      # 交叉编译 darwin/linux (arm64/amd64) 的 nezha-admin 到 build/dist/
 make install    # 安装 nezha / nezha-vault / nezha-admin 到 ~/.local/bin（支持 PREFIX=...）
 make lint       # 运行文档、脚本、Python 与 Go 格式/静态检查
 make test       # 运行密码学自检与原始套接字集成测试
@@ -109,7 +110,7 @@ exec 3<passphrase.txt
 ./build/nezha-vault selftest
 ```
 
-未提供 `--passphrase-fd` 时，`serve` 会在终端提示输入口令。套接字权限以 `0600` 创建，`store.nezha` 为文本键值文件，`store.nezha.audit` 为哈希链审计日志。
+未提供 `--passphrase-fd` 时，`serve` 会在终端提示输入口令。套接字权限以 `0600` 创建，`store.nezha` 为全文件加密 `NZS2` 容器（向下兼容旧版 v1 文本存储），`store.nezha.audit` 为哈希链审计日志。
 
 ## 命令行摘要
 
@@ -164,8 +165,8 @@ exec 3<passphrase.txt
 ### 主密钥隔离
 
 口令派生出的密钥层级分别用于包裹每个版本的数据加密密钥（`K_wrap`）、
-认证存储文件（`K_meta`）以及串联审计日志（`K_audit`）。
-主密钥从不传输，不作为批量明文导出密钥使用，并在派生子密钥后立即清零。
+认证内层存储密封（`K_meta`）、加密整份 `NZS2` 磁盘存储文件（`K_store`）以及串联审计日志（`K_audit`）。
+主密钥从不传输，不作为批量明文导出密钥使用，并在派生子密钥后立即清零，常驻子密钥页通过 `mlock()` 锁定在内存中。
 
 ### SM3 键值摘要
 
@@ -245,4 +246,4 @@ make go-tool
 - [`docs/STATE_MACHINE.md`](docs/STATE_MACHINE.md) — 版本状态、状态转换、不变量与错误语义。
 - [`docs/KEYS_AND_CAPABILITIES.md`](docs/KEYS_AND_CAPABILITIES.md) — 口令、密钥层级、AAD 标签、能力授权、权限范围与重放控制。
 - [`docs/AUDIT_PIPELINE.md`](docs/AUDIT_PIPELINE.md) — 审计记录布局、哈希链构造、回复前持久化流水线与停机策略。
-- [`docs/STORE_FORMAT.md`](docs/STORE_FORMAT.md) — `store.nezha` 文本格式、`key=value` 行、SM3 键值摘要、完整性密封与原子更新。
+- [`docs/STORE_FORMAT.md`](docs/STORE_FORMAT.md) — `store.nezha` 全文件加密 `NZS2` 容器、4096 字节分桶填充、内层 `key=value` 记录、SM3 键值摘要、双层完整性认证与原子持久化。

@@ -22,6 +22,8 @@ _cmd_init:
     stp     x27, x28, [sp, #64]
     sub     sp, sp, #64
 
+    bl      _ignore_sigpipe
+
     adrp    x0, _g_store_path@PAGE
     add     x0, x0, _g_store_path@PAGEOFF
     mov     x1, #O_RDONLY
@@ -190,6 +192,9 @@ _cmd_init:
     SYS     SYS_rename
     cmp     x0, #0
     b.lt    .Linit_fail_unlink_tmp
+    adrp    x0, _g_store_path@PAGE
+    add     x0, x0, _g_store_path@PAGEOFF
+    bl      _fsync_parent_dir
     adrp    x0, _g_audit_path@PAGE
     add     x0, x0, _g_audit_path@PAGEOFF
     mov     x1, #(O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW)
@@ -198,6 +203,9 @@ _cmd_init:
     cmp     x0, #0
     b.lt    .Linit_fail
     SYS     SYS_close
+    adrp    x0, _g_audit_path@PAGE
+    add     x0, x0, _g_audit_path@PAGEOFF
+    bl      _fsync_parent_dir
     bl      _line_reset
     adrp    x0, s_k_vault_out@PAGE
     add     x0, x0, s_k_vault_out@PAGEOFF

@@ -105,35 +105,44 @@ _store_kv_dec:
     ldp     x29, x30, [sp], #16
     ret
 
-// 把当前内存状态完整序列化为临时 store.nezha.tmp 文件。
-// 函数依次写头部、全部秘密版本、全部能力记录和最终 meta.mac 密封行，对临时文件执行
-// fsync 后关闭。
+// 把当前内存状态完整序列化并封装为不透明 NZS2 加密存储文件（store.nezha.tmp）。
+// 先在私密匿名内存缓冲区中生成完整键值文本与内部 meta.mac，再填充至 4096 字节对齐、
+// 使用 K_store 与随机 nonce 执行外层 AES-256-GCM 加密，并写入临时文件与持久化同步。
 .globl  _store_stage
 .p2align 2
 _store_stage:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-96]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
-    sub     sp, sp, #224
+    sub     sp, sp, #448
 
     bl      _build_store_paths
     cbnz    x0, .Lss_ret_early
-    adrp    x0, _g_tmp_path@PAGE
-    add     x0, x0, _g_tmp_path@PAGEOFF
-    mov     x1, #(O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW)
-    mov     x2, #0600
-    SYS     SYS_open
+    mov     x0, #0
+    ldr     x1, =NZS2_MAX_SIZE
+    mov     x2, #(PROT_READ|PROT_WRITE)
+    mov     x3, #(MAP_PRIVATE|MAP_ANON)
+    mov     x4, #-1
+    mov     x5, #0
+    SYS     SYS_mmap
     cmp     x0, #0
     b.lt    .Lss_ret_early
-    mov     x19, x0
-    mov     x0, x19
-    mov     x1, #0600
-    SYS     SYS_fchmod
-    cmp     x0, #0
-    b.lt    .Lss_fail
+    adrp    x1, _g_stage_buf@PAGE
+    add     x1, x1, _g_stage_buf@PAGEOFF
+    str     x0, [x1]
+    mov     x1, #4
+    adrp    x2, _g_stage_len@PAGE
+    add     x2, x2, _g_stage_len@PAGEOFF
+    str     x1, [x2]
+    ldr     x1, =(NZS2_MAX_SIZE - NZS2_PAD)
+    adrp    x2, _g_stage_cap@PAGE
+    add     x2, x2, _g_stage_cap@PAGEOFF
+    str     x1, [x2]
+    mov     x19, #-1
     mov     x0, sp
     adrp    x1, _g_k_meta@PAGE
     add     x1, x1, _g_k_meta@PAGEOFF
@@ -600,8 +609,8 @@ _store_stage:
     add     x20, x20, #1
     b       .Lss_cap_loop
 
-// 使用元数据密钥对先前写出的全部内容计算 HMAC-SM3，并把它作为最后一行写入临时文件。
-// 写入后执行 fsync 与 close，并把行缓冲区清零。
+// 完成内部 meta.mac，随后构造 192 字节 NZS2 头部、4096 字节对齐填充并使用 K_store
+// 执行外层 AES-256-GCM 加密，最后将不透明密文写入临时文件并持久化同步。
 
 .Lss_meta:
 
@@ -617,15 +626,120 @@ _store_stage:
     mov     x1, #32
     bl      _line_add_hex
     bl      _line_nl
-    mov     x0, x19
+    mov     x0, #-1
     mov     x1, #0
     bl      _line_emit
-    cbnz    x0, .Lss_fail
-.Lss_fsync_retry:
+    cbnz    x0, .Lss_fail_mem
+
+    // 写入内部明文长度（be32）到缓冲区首 4 字节，并向上对齐至 4096 字节桶。
+    adrp    x0, _g_stage_buf@PAGE
+    add     x0, x0, _g_stage_buf@PAGEOFF
+    ldr     x20, [x0]
+    adrp    x0, _g_stage_len@PAGE
+    add     x0, x0, _g_stage_len@PAGEOFF
+    ldr     x21, [x0]
+    sub     x1, x21, #4
+    mov     x0, x20
+    bl      _be32_store
+    add     x22, x21, #(NZS2_PAD - 1)
+    and     x22, x22, #~(NZS2_PAD - 1)
+
+    // 构造 192 字节 NZS2 固定头部（位于 sp + 224），作为外层 AES-256-GCM 的 AAD。
+    add     x23, sp, #224
+    mov     x0, x23
+    mov     x1, #NZS2_HDR
+    bl      _secure_zero
+    mov     x0, x23
+    movz    w1, #0x5332
+    movk    w1, #0x4e5a, lsl #16
+    bl      _be32_store
+    add     x0, x23, #NZ2_VER
+    mov     w1, #NZS2_VER
+    bl      _be32_store
+    add     x0, x23, #NZ2_ITER
+    adrp    x1, _g_iterations@PAGE
+    add     x1, x1, _g_iterations@PAGEOFF
+    ldr     w1, [x1]
+    bl      _be32_store
+    add     x0, x23, #NZ2_SALT
+    adrp    x1, _g_salt@PAGE
+    add     x1, x1, _g_salt@PAGEOFF
+    mov     x2, #32
+    bl      _memcpy
+    add     x0, x23, #NZ2_VERIFIER
+    adrp    x1, _g_verifier@PAGE
+    add     x1, x1, _g_verifier@PAGEOFF
+    mov     x2, #32
+    bl      _memcpy
+    add     x0, x23, #NZ2_MASTERFP
+    adrp    x1, _g_master_fp@PAGE
+    add     x1, x1, _g_master_fp@PAGEOFF
+    mov     x2, #32
+    bl      _memcpy
+    add     x0, x23, #NZ2_PEPNONCE
+    adrp    x1, _g_pepper_nonce@PAGE
+    add     x1, x1, _g_pepper_nonce@PAGEOFF
+    mov     x2, #12
+    bl      _memcpy
+    add     x0, x23, #NZ2_PEPCT
+    adrp    x1, _g_pepper_ct@PAGE
+    add     x1, x1, _g_pepper_ct@PAGEOFF
+    mov     x2, #32
+    bl      _memcpy
+    add     x0, x23, #NZ2_PEPTAG
+    adrp    x1, _g_pepper_tag@PAGE
+    add     x1, x1, _g_pepper_tag@PAGEOFF
+    mov     x2, #16
+    bl      _memcpy
+    add     x0, x23, #NZ2_OUTERNONCE
+    mov     x1, #12
+    bl      _rng_bytes
+    cbnz    x0, .Lss_fail_mem
+
+    // 使用 K_store 原地加密整个 4KB 对齐载荷，生成 16 字节外层标签（sp + 416）。
+    adrp    x0, _g_k_store@PAGE
+    add     x0, x0, _g_k_store@PAGEOFF
+    add     x1, x23, #NZ2_OUTERNONCE
+    mov     x2, x23
+    mov     x3, #NZS2_HDR
+    mov     x4, x20
+    mov     x5, x22
+    mov     x6, x20
+    add     x7, sp, #416
+    bl      _aes_gcm_encrypt_key
+    cbnz    x0, .Lss_fail_mem
+
+    // 将 NZS2 头部（192B）+ 密文（padded_len）+ 外层标签（16B）写入临时文件并持久同步。
+    adrp    x0, _g_tmp_path@PAGE
+    add     x0, x0, _g_tmp_path@PAGEOFF
+    mov     x1, #(O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW)
+    mov     x2, #0600
+    SYS     SYS_open
+    cmp     x0, #0
+    b.lt    .Lss_fail_mem
+    mov     x19, x0
     mov     x0, x19
-    SYS     SYS_fsync
-    cmp     x0, #-EINTR
-    b.eq    .Lss_fsync_retry
+    mov     x1, #0600
+    SYS     SYS_fchmod
+    cmp     x0, #0
+    b.lt    .Lss_fail_fd
+    mov     x0, x19
+    mov     x1, x23
+    mov     x2, #NZS2_HDR
+    bl      _write_all
+    cbnz    x0, .Lss_fail_fd
+    mov     x0, x19
+    mov     x1, x20
+    mov     x2, x22
+    bl      _write_all
+    cbnz    x0, .Lss_fail_fd
+    mov     x0, x19
+    add     x1, sp, #416
+    mov     x2, #16
+    bl      _write_all
+    cbnz    x0, .Lss_fail_fd
+    mov     x0, x19
+    bl      _fsync_durable
     cmp     x0, #0
     b.lt    .Lss_fail_fd
     mov     x0, x19
@@ -639,6 +753,9 @@ _store_stage:
     mov     x0, #-EINVAL
 
 .Lss_fail:
+.Lss_fail_mem:
+    b       .Lss_ret
+
 .Lss_fail_fd:
     mov     x22, x0
     mov     x0, x19
@@ -654,8 +771,26 @@ _store_stage:
 
 .Lss_ret:
     mov     x22, x0
+    adrp    x0, _g_stage_buf@PAGE
+    add     x0, x0, _g_stage_buf@PAGEOFF
+    ldr     x20, [x0]
+    cbz     x20, .Lss_no_buf
+    str     xzr, [x0]
+    adrp    x0, _g_stage_len@PAGE
+    add     x0, x0, _g_stage_len@PAGEOFF
+    ldr     x1, [x0]
+    str     xzr, [x0]
+    add     x1, x1, #(NZS2_PAD - 1)
+    and     x1, x1, #~(NZS2_PAD - 1)
+    mov     x0, x20
+    bl      _secure_zero
+    mov     x0, x20
+    ldr     x1, =NZS2_MAX_SIZE
+    SYS     SYS_munmap
+
+.Lss_no_buf:
     mov     x0, sp
-    mov     x1, #224
+    mov     x1, #448
     bl      _secure_zero
     adrp    x0, _g_linebuf@PAGE
     add     x0, x0, _g_linebuf@PAGEOFF
@@ -663,7 +798,7 @@ _store_stage:
     bl      _secure_zero
     mov     x0, x22
 
-    add     sp, sp, #224
+    add     sp, sp, #448
     ldp     x27, x28, [sp, #64]
     ldp     x25, x26, [sp, #48]
     ldp     x23, x24, [sp, #32]

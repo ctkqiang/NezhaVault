@@ -11,6 +11,7 @@
 .globl  _s_wrap
 .globl  _s_audit
 .globl  _s_meta
+.globl  _s_store2
 .globl  _s_masterfp
 .globl  _s_pepper
 .globl  _s_capwrap
@@ -35,6 +36,7 @@ _s_master:     .ascii "nezha-master-v1"
 _s_wrap:       .ascii "nezha-wrap-v1"
 _s_audit:      .ascii "nezha-audit-v1"
 _s_meta:       .ascii "nezha-meta-v1"
+_s_store2:     .ascii "nezha-store-v2"
 _s_masterfp:   .ascii "nezha-master-fp-v1"
 _s_pepper:     .ascii "nezha-pepper-v1"
 _s_capwrap:    .ascii "nezha-cap-wrap-v1"

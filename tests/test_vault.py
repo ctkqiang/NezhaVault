@@ -19,6 +19,9 @@ PASS = b"correct horse battery staple"
 REQ_MAGIC = 0x4E5A5631
 RESP_MAGIC = 0x4E5A5231
 AUDIT_MAGIC = b"NZAL"
+NZS2_MAGIC = b"NZS2"
+NZS2_HDR = 192
+NZS2_PAD = 4096
 
 OP_HELLO = 0x01
 OP_SECRET_PUT = 0x10
@@ -430,16 +433,87 @@ def test_selftest():
     assert b"selftest=ok" in r.stdout
 
 
-# 验证初始化生成的 store.nezha 文本格式、文件权限与离线密码学关系。
-# 检查头部字段、管理员能力记录、指纹、口令校验值、pepper 解密、主密钥派生、存储密封以及能力密钥包裹。
+# 独立解析并验证 NZS2 全文件加密存储：校验 192 字节大端头、口令校验值、pepper、
+# 主密钥指纹、外层 AES-256-GCM 认证标签、4096 字节全零填充及内层 meta.mac。
+def decrypt_nzs2_store(raw: bytes, passphrase: bytes):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    assert len(raw) >= NZS2_HDR + NZS2_PAD + 16, f"nzs2 too short: {len(raw)}"
+    assert raw[:4] == NZS2_MAGIC, f"bad nzs2 magic: {raw[:4]!r}"
+    ct_len = len(raw) - NZS2_HDR - 16
+    assert ct_len > 0 and ct_len % NZS2_PAD == 0, f"unaligned ct_len: {ct_len}"
+    hdr = raw[:NZS2_HDR]
+    magic, ver, iters, flags = struct.unpack(">4sIII", hdr[0:16])
+    assert magic == NZS2_MAGIC and ver == 2 and flags == 0
+    assert hdr[184:192] == b"\x00" * 8
+    salt = hdr[16:48]
+    verifier = hdr[48:80]
+    master_fp = hdr[80:112]
+    pnonce = hdr[112:124]
+    pct = hdr[124:156]
+    ptag = hdr[156:172]
+    ononce = hdr[172:184]
+    kpw = hashlib.pbkdf2_hmac("sm3", passphrase, salt, iters, 32)
+    assert sm3(b"nezha-verify-v1" + salt + kpw) == verifier
+    pepper = AESGCM(kpw).decrypt(pnonce, pct + ptag, b"nezha-pepper-v1")
+    kmaster = hmac_sm3(kpw, b"nezha-master-v1" + salt + pepper)
+    assert sm3(b"nezha-master-fp-v1" + kmaster) == master_fp
+    kwrap = hmac_sm3(kmaster, b"nezha-wrap-v1")
+    kaudit = hmac_sm3(kmaster, b"nezha-audit-v1")
+    kmeta = hmac_sm3(kmaster, b"nezha-meta-v1")
+    kstore = hmac_sm3(kmaster, b"nezha-store-v2")
+    padded = AESGCM(kstore).decrypt(ononce, raw[NZS2_HDR:], hdr)
+    assert len(padded) == ct_len
+    inner_len = struct.unpack(">I", padded[:4])[0]
+    assert 0 < inner_len <= ct_len - 4
+    assert padded[4 + inner_len :] == b"\x00" * (ct_len - 4 - inner_len)
+    inner = padded[4 : 4 + inner_len]
+    assert inner.endswith(b"\n")
+    idx = inner.rfind(b"meta.mac=")
+    assert idx > 0
+    assert hmac_sm3(kmeta, inner[:idx]) == bytes.fromhex(
+        inner[idx + 9 :].strip().decode()
+    )
+    return inner, {
+        "iters": iters,
+        "salt": salt,
+        "kmaster": kmaster,
+        "kwrap": kwrap,
+        "kaudit": kaudit,
+        "kmeta": kmeta,
+        "kstore": kstore,
+        "outer_nonce": ononce,
+    }
+
+
+# 验证初始化生成的 NZS2 密封存储格式、文件权限、零元数据明文泄漏与离线密码学关系。
+# 检查外层 192 字节二进制头、4096 字节分桶填充、内层管理员能力记录、指纹、口令校验值、
+# pepper 解密、主密钥派生、外层与内层完整性认证以及能力密钥包裹。
 def test_init_store_format_and_crypto():
     v = make_vault()
     try:
-        text = open(v.store, "rb").read()
-        assert text.endswith(b"\n")
+        raw = open(v.store, "rb").read()
         assert (os.stat(v.store).st_mode & 0o777) == 0o600
         assert (os.stat(v.store + ".audit").st_mode & 0o777) == 0o600
-        assert text.endswith(b"\n")
+        assert raw[:4] == NZS2_MAGIC
+        assert len(raw) == NZS2_HDR + NZS2_PAD + 16
+        # 磁盘原始字节不得泄漏任何元数据关键字或标识符。
+        for forbidden in (
+            b"format=",
+            b"vault=",
+            b"default",
+            b"admin",
+            b"cap.",
+            b"secret.",
+            b"meta.mac",
+            v.admin_id.encode(),
+        ):
+            assert forbidden not in raw, f"plaintext metadata leaked on disk: {forbidden!r}"
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except Exception:
+            return
+        text, keys = decrypt_nzs2_store(raw, PASS)
         assert b"format=nezha-store/1\n" in text
         assert b"secret." not in text
         kv = {}
@@ -450,7 +524,7 @@ def test_init_store_format_and_crypto():
         assert kv["vault"] == "default"
         assert kv["kdf"] == "pbkdf2-hmac-sm3"
         assert int(kv["iter"]) == 1000
-        assert len(bytes.fromhex(kv["salt"])) == 32
+        assert bytes.fromhex(kv["salt"]) == keys["salt"]
         assert len(bytes.fromhex(kv["verifier"])) == 32
         assert kv["pepper_nonce"] and kv["pepper_ct"] and kv["pepper_tag"]
         capid = v.admin_id
@@ -462,42 +536,21 @@ def test_init_store_format_and_crypto():
         assert kv[f"cap.{capid}.expires"] == "0"
         fp = sm3(b"nezha-cap-fp-v1" + v.admin_key)
         assert kv[f"cap.{capid}.fp"] == fp.hex()
-        try:
-            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        except Exception:
-            return
-        salt = bytes.fromhex(kv["salt"])
-        kpw = hashlib.pbkdf2_hmac("sm3", PASS, salt, 1000, 32)
-        assert sm3(b"nezha-verify-v1" + salt + kpw) == bytes.fromhex(kv["verifier"])
-        pepper = AESGCM(kpw).decrypt(
-            bytes.fromhex(kv["pepper_nonce"]),
-            bytes.fromhex(kv["pepper_ct"]) + bytes.fromhex(kv["pepper_tag"]),
-            b"nezha-pepper-v1",
-        )
-        kmaster = hmac_sm3(kpw, b"nezha-master-v1" + salt + pepper)
-        assert sm3(b"nezha-master-fp-v1" + kmaster) == bytes.fromhex(kv["master_fp"])
-        kwrap = hmac_sm3(kmaster, b"nezha-wrap-v1")
-        kaudit = hmac_sm3(kmaster, b"nezha-audit-v1")
-        kmeta = hmac_sm3(kmaster, b"nezha-meta-v1")
-        idx = text.rfind(b"meta.mac=")
-        assert hmac_sm3(kmeta, text[:idx]) == bytes.fromhex(
-            text[idx + 9 :].strip().decode()
-        )
         wrapped = bytes.fromhex(kv[f"cap.{capid}.wrapped"])
-        secret = AESGCM(kwrap).decrypt(
+        secret = AESGCM(keys["kwrap"]).decrypt(
             wrapped[:12],
             wrapped[12:44] + wrapped[44:60],
             b"nezha-cap-wrap-v1" + capid.encode() + b"admin",
         )
         assert secret == v.admin_key
-        v._kaudit_for_test = kaudit
+        v._kaudit_for_test = keys["kaudit"]
     finally:
         v.stop()
         shutil.rmtree(v.dir, ignore_errors=True)
 
 
-# 验证错误口令与存储篡改都会被启动流程拒绝。
-# 错误口令应返回退出码 2；修改存储内容或在 meta.mac 后追加数据应返回退出码 4。
+# 验证错误口令与 NZS2 存储篡改都会被启动流程拒绝。
+# 错误口令应返回退出码 2；修改 NZS2 头部、密文、认证标签或追加多余字节均应返回退出码 4。
 def test_wrong_passphrase_and_tamper():
     v = make_vault()
     try:
@@ -507,12 +560,27 @@ def test_wrong_passphrase_and_tamper():
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
         assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
         raw = open(v.store, "rb").read()
-        tampered = raw.replace(b"vault=default", b"vault=defaultx", 1)
-        open(v.store, "wb").write(tampered)
         with open(v.pwfile, "wb") as f:
             f.write(PASS + b"\n")
+        # 1. 篡改外层头部保留字节（AAD 校验）。
+        mut = bytearray(raw)
+        mut[184] ^= 0x01
+        open(v.store, "wb").write(mut)
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
         assert r.returncode == 4, (r.returncode, r.stdout, r.stderr)
+        # 2. 篡改外层密文字节。
+        mut = bytearray(raw)
+        mut[NZS2_HDR + 16] ^= 0x80
+        open(v.store, "wb").write(mut)
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
+        assert r.returncode == 4, (r.returncode, r.stdout, r.stderr)
+        # 3. 篡改外层 16 字节 GCM 标签。
+        mut = bytearray(raw)
+        mut[-1] ^= 0x01
+        open(v.store, "wb").write(mut)
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
+        assert r.returncode == 4, (r.returncode, r.stdout, r.stderr)
+        # 4. 在文件末尾追加多余字节（破坏 4096 对齐与长度校验）。
         open(v.store, "wb").write(raw + b"extra=1\n")
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
         assert r.returncode == 4, (r.returncode, r.stdout, r.stderr)
@@ -739,7 +807,31 @@ def test_secret_lifecycle_and_inspect():
         assert r["td"][T_DIGEST][0] == kv_digest(b"binary", binval)
         r = c.call(OP_SECRET_GET, tlv(T_NAME, b"binary"), auth=dev)
         assert r["status"] == E_OK and r["td"][T_VALUE][0] == binval
-        assert binval not in open(v.store, "rb").read()
+        raw_store = open(v.store, "rb").read()
+        assert raw_store[:4] == NZS2_MAGIC
+        assert (len(raw_store) - NZS2_HDR - 16) % NZS2_PAD == 0
+        for leak in (
+            binval,
+            val1,
+            val2,
+            b"api_key",
+            b"short",
+            b"binary",
+            b"alice",
+            b"bob",
+            b"secret.",
+            b"cap.",
+            b"1234",
+            b"9876",
+        ):
+            assert leak not in raw_store, f"leaked on disk: {leak!r}"
+        nonce_before = raw_store[172:184]
+        r = c.call(
+            OP_SECRET_PUT, tlv(T_NAME, b"short") + tlv(T_VALUE, b"def"), auth=admin
+        )
+        assert r["status"] == E_OK
+        nonce_after = open(v.store, "rb").read()[172:184]
+        assert nonce_after != nonce_before, "outer_nonce did not rotate across saves"
         r = c.call(OP_SECRET_GET, tlv(T_NAME, b"nope"), auth=dev)
         assert r["status"] == E_NOT_FOUND
         c.close()
@@ -1105,19 +1197,8 @@ def test_audit_pipeline_and_tail():
         except Exception:
             AESGCM = None
         if AESGCM is not None:
-            kv = {}
-            for line in open(v.store, "rb").read().splitlines():
-                kk, vv = line.split(b"=", 1)
-                kv[kk] = vv
-            salt = bytes.fromhex(kv[b"salt"].decode())
-            iters = int(kv[b"iter"].decode())
-            kpw = hashlib.pbkdf2_hmac("sm3", PASS, salt, iters, 32)
-            pnonce = bytes.fromhex(kv[b"pepper_nonce"].decode())
-            pct = bytes.fromhex(kv[b"pepper_ct"].decode())
-            ptag = bytes.fromhex(kv[b"pepper_tag"].decode())
-            pepper = AESGCM(kpw).decrypt(pnonce, pct + ptag, b"nezha-pepper-v1")
-            km = hmac_sm3(kpw, b"nezha-master-v1" + salt + pepper)
-            kaudit = hmac_sm3(km, b"nezha-audit-v1")
+            _, keys = decrypt_nzs2_store(open(v.store, "rb").read(), PASS)
+            kaudit = keys["kaudit"]
             for rec_item in recs:
                 assert rec_item["mac"] == hmac_sm3(kaudit, rec_item["entry"])
         r = c.call(OP_AUDIT_VERIFY, auth=admin)
@@ -1479,23 +1560,15 @@ def test_store_audit_corruption_and_cli_errors():
         assert r.returncode == 4, (r.returncode, r.stderr)
         assert r.stderr == b"error: store malformed\n", r.stderr
 
-        # 2. 缺失 format= 头部行必须返回退出码 4。
-        no_fmt = b"\n".join(orig_store.splitlines()[1:]) + b"\n"
-        open(v.store, "wb").write(no_fmt)
+        # 2. 截断 NZS2 头部必须返回退出码 4。
+        open(v.store, "wb").write(orig_store[:100])
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
         assert r.returncode == 4, (r.returncode, r.stderr)
 
-        # 3. 篡改 pepper_tag 必须返回退出码 4（error: integrity failed\n）。
-        lines = orig_store.splitlines()
-        t_lines = []
-        for ln in lines:
-            if ln.startswith(b"pepper_tag="):
-                val = ln.split(b"=", 1)[1]
-                flipped = (b"0" if val[0:1] != b"0" else b"1") + val[1:]
-                t_lines.append(b"pepper_tag=" + flipped)
-            else:
-                t_lines.append(ln)
-        open(v.store, "wb").write(b"\n".join(t_lines) + b"\n")
+        # 3. 篡改 NZS2 二进制头中的 pepper_tag（偏移 156..171）必须返回退出码 4（error: integrity failed\n）。
+        mut = bytearray(orig_store)
+        mut[156] ^= 0x01
+        open(v.store, "wb").write(mut)
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
         assert r.returncode == 4, (r.returncode, r.stderr)
         assert r.stderr == b"error: integrity failed\n", r.stderr
@@ -1599,6 +1672,58 @@ def test_response_overflow_and_nezha_admin():
         shutil.rmtree(v.dir, ignore_errors=True)
 
 
+# 回归测试：兼容加载旧版 v1 文本格式 store.nezha，并在下一次写入时自动透明升级为 NZS2 加密存储。
+def test_v1_backward_compat_and_auto_upgrade():
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
+    except Exception:
+        return
+    v = make_vault()
+    try:
+        # 从刚初始化的 NZS2 文件解出标准 v1 文本载荷并写回磁盘，模拟旧版本留下的 store.nezha。
+        v1_text, _ = decrypt_nzs2_store(open(v.store, "rb").read(), PASS)
+        assert v1_text.startswith(b"format=nezha-store/1\n")
+        open(v.store, "wb").write(v1_text)
+        os.chmod(v.store, 0o600)
+
+        # 守护进程必须能无损解锁旧版 v1 存储并正常响应。
+        v.start()
+        c = v.client()
+        admin = v.admin()
+        r = c.call(OP_HELLO)
+        assert r["status"] == E_OK, r
+        r = c.call(OP_CAP_LIST, auth=admin)
+        assert r["status"] == E_OK and parseInt(r["td"][T_COUNT][0]) == 1
+
+        # 写入一个新秘密后，磁盘上的 store.nezha 必须自动升级为全文件加密 NZS2 且无明文元数据。
+        secret_val = b"migrated-secret-4242"
+        r = c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"migrated_key") + tlv(T_VALUE, secret_val),
+            auth=admin,
+        )
+        assert r["status"] == E_OK, r
+        upgraded = open(v.store, "rb").read()
+        assert upgraded[:4] == NZS2_MAGIC
+        assert (len(upgraded) - NZS2_HDR - 16) % NZS2_PAD == 0
+        for forbidden in (b"format=", b"migrated_key", secret_val, b"4242", b"admin"):
+            assert forbidden not in upgraded, f"leaked after v1 upgrade: {forbidden!r}"
+        inner, _ = decrypt_nzs2_store(upgraded, PASS)
+        assert b"secret.migrated_key.v1.state=active\n" in inner
+        c.close()
+        v.stop()
+
+        # 重启后应直接以 NZS2 路径解锁并读出刚刚写入的秘密。
+        v.start()
+        c = v.client()
+        r = c.call(OP_SECRET_GET, tlv(T_NAME, b"migrated_key"), auth=admin)
+        assert r["status"] == E_OK and r["td"][T_VALUE][0] == secret_val
+        c.close()
+    finally:
+        v.stop()
+        shutil.rmtree(v.dir, ignore_errors=True)
+
+
 # 顺序执行全部测试用例并汇总通过或失败结果。
 # 任一用例抛出异常时打印堆栈并返回非零退出码。
 def main():
@@ -1619,6 +1744,7 @@ def main():
         test_security_hardening_and_validation,
         test_store_audit_corruption_and_cli_errors,
         test_response_overflow_and_nezha_admin,
+        test_v1_backward_compat_and_auto_upgrade,
     ]
     failed = 0
     for t in tests:

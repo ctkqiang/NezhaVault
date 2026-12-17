@@ -51,7 +51,7 @@ define badge
 endef
 
 .DEFAULT_GOAL := build
-.PHONY: all build rebuild vault admin go-tool selftest test lint docs-check check demo install uninstall clean info help
+.PHONY: all build rebuild vault admin go-tool cross selftest test lint docs-check check demo install uninstall clean info help
 
 all: build
 
@@ -88,6 +88,27 @@ admin: $(ADMIN_BIN)
 	printf '  %b✓%b %s %b(%s)%b\n' "$$C_GRN" "$$C_RST" "$(ADMIN_BIN)" "$$C_DIM" "$$asz" "$$C_RST"
 
 go-tool: admin
+
+CROSS_TARGETS := darwin/arm64 darwin/amd64 linux/arm64 linux/amd64
+
+cross: $(GO_SRCS)
+	@if [ "$(HAS_GO)" != "1" ]; then \
+		$(UI_INIT); \
+		printf '%b✗ 错误:%b 未在 PATH 中找到 go，请先安装 Go 再执行交叉编译\n' "$$C_BLD$$C_RED" "$$C_RST" >&2; \
+		exit 1; \
+	fi
+	@mkdir -p $(BUILD)/dist
+	@$(UI_INIT); \
+	printf '\n%b◆ 哪吒密库 · 跨平台 CLI 交叉编译%b\n' "$$C_BLD$$C_RED" "$$C_RST"; \
+	printf '%b────────────────────────────────────────────────────%b\n' "$$C_DIM" "$$C_RST"; \
+	for target in $(CROSS_TARGETS); do \
+		os="$${target%/*}"; arch="$${target#*/}"; \
+		out="$(BUILD)/dist/nezha-admin-$${os}-$${arch}"; \
+		(cd tools/nezha-admin && CGO_ENABLED=0 GOOS="$$os" GOARCH="$$arch" go build -trimpath -o "../../$$out" .) || exit 1; \
+		sz="$$(du -h "$$out" | awk '{print $$1}')"; \
+		printf '  %b✓%b %-34s %b%6s%b\n' "$$C_GRN" "$$C_RST" "$$out" "$$C_CYN" "$$sz" "$$C_RST"; \
+	done; \
+	printf '\n'
 
 $(BUILD)/obj/%.o: src/%.s $(INCS)
 	@if [ "$(UNAME_S)" != "Darwin" ] || [ "$(UNAME_M)" != "arm64" ]; then \
@@ -203,10 +224,11 @@ help:
 	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make rebuild'   "$$C_RST" '清理 build/ 后完整重新构建'; \
 	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make vault'     "$$C_RST" '仅构建 build/nezha-vault（AArch64 汇编核心）'; \
 	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make admin'     "$$C_RST" '仅构建 build/nezha-admin（Go 命令行工具）'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make cross'     "$$C_RST" '交叉编译 darwin/linux (arm64/amd64) 的 nezha-admin'; \
 	printf '\n%b测试与检查%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \
 	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make demo'      "$$C_RST" '在临时目录一键演示 init/start/put/get/audit/stop'; \
 	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make selftest'  "$$C_RST" '运行 SM3 / HMAC-SM3 / AES-256-GCM 向量自检'; \
-	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make test'      "$$C_RST" '运行自检与 16 项原始 Unix 套接字集成测试'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make test'      "$$C_RST" '运行自检与 17 项原始 Unix 套接字集成测试'; \
 	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make lint'      "$$C_RST" '检查中文文档、脚本、Python 与 Go 格式/vet'; \
 	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make check'     "$$C_RST" '依次执行 lint 与 test'; \
 	printf '\n%b安装与维护%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \

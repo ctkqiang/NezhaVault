@@ -28,6 +28,25 @@
 .equ REQ_MAGIC,         0x4E5A5631
 .equ RESP_MAGIC,        0x4E5A5231
 .equ AUDIT_MAGIC,       0x4E5A414C
+.equ NZS2_MAGIC,        0x4E5A5332
+.equ NZS2_VER,          2
+.equ NZS2_HDR,          192
+.equ NZS2_PAD,          4096
+.equ NZS2_MAX_SIZE,     8388608
+
+// NZS2 不透明加密存储容器固定头部偏移（192 字节，整体作为外层 AES-256-GCM AAD）。
+.equ NZ2_MAGIC,         0
+.equ NZ2_VER,           4
+.equ NZ2_ITER,          8
+.equ NZ2_FLAGS,         12
+.equ NZ2_SALT,          16
+.equ NZ2_VERIFIER,      48
+.equ NZ2_MASTERFP,      80
+.equ NZ2_PEPNONCE,      112
+.equ NZ2_PEPCT,         124
+.equ NZ2_PEPTAG,        156
+.equ NZ2_OUTERNONCE,    172
+.equ NZ2_RSV,           184
 
 // 请求头字段偏移：魔数、协议版本、操作码、标志、长度、请求编号、时间戳与随机数。
 // 各字段按固定偏移读取，供解析器、鉴权与处理器共享。
@@ -304,6 +323,7 @@
 .equ LEN_WRAP,          13
 .equ LEN_AUDIT,         14
 .equ LEN_META,          13
+.equ LEN_STORE2,        14
 .equ LEN_MASTERFP,      18
 .equ LEN_PEPPER,        15
 .equ LEN_CAPWRAP,       17

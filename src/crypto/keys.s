@@ -83,6 +83,10 @@ _zero_key_material:
     add     x0, x0, _g_k_meta@PAGEOFF
     mov     x1, #32
     bl      _secure_zero
+    adrp    x0, _g_k_store@PAGE
+    add     x0, x0, _g_k_store@PAGEOFF
+    mov     x1, #32
+    bl      _secure_zero
     adrp    x0, _g_pepper@PAGE
     add     x0, x0, _g_pepper@PAGEOFF
     mov     x1, #32
@@ -320,7 +324,40 @@ _derive_subkeys:
     add     x3, x3, _s_meta@PAGEOFF
     mov     x4, #LEN_META
     bl      _hmac_hash
+    adrp    x0, _g_k_store@PAGE
+    add     x0, x0, _g_k_store@PAGEOFF
+    adrp    x1, _g_k_master@PAGE
+    add     x1, x1, _g_k_master@PAGEOFF
+    mov     x2, #32
+    adrp    x3, _s_store2@PAGE
+    add     x3, x3, _s_store2@PAGEOFF
+    mov     x4, #LEN_STORE2
+    bl      _hmac_hash
 
+    ldp     x29, x30, [sp], #16
+    ret
+
+// 将全局密钥页锁定在物理内存中，防止操作系统把会话密钥换出到 swap。
+// 采用尽力锁定策略：在严格 ulimit -l 环境下即使返回 EPERM/ENOMEM 也不阻断启动。
+.globl  _mlock_keys
+.p2align 2
+_mlock_keys:
+    adrp    x0, _g_salt@PAGE
+    add     x0, x0, _g_salt@PAGEOFF
+    and     x0, x0, #~0x3fff
+    mov     x1, #16384
+    SYS     SYS_mlock
+    ret
+
+// 忽略 SIGPIPE（信号 13），避免对端断开导致守护进程异常终止。
+.globl  _ignore_sigpipe
+.p2align 2
+_ignore_sigpipe:
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    mov     x0, #13
+    mov     x1, #1
+    bl      _signal
     ldp     x29, x30, [sp], #16
     ret
 

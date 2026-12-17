@@ -45,6 +45,10 @@
 .globl  _g_k_wrap
 .globl  _g_k_audit
 .globl  _g_k_meta
+.globl  _g_k_store
+.globl  _g_stage_buf
+.globl  _g_stage_len
+.globl  _g_stage_cap
 .globl  _g_pepper
 .globl  _g_verifier
 .globl  _g_master_fp
@@ -79,6 +83,10 @@ _g_pass_len:       .quad 0
 _g_vault_id_len:   .quad 0
 _g_line_len:       .quad 0
 _g_line_err:       .long 0
+.p2align 3
+_g_stage_buf:      .quad 0
+_g_stage_len:      .quad 0
+_g_stage_cap:      .quad 0
 _g_resp_len:       .quad 0
 _g_audit_seq:      .quad 0
 _g_replay_idx:     .quad 0
@@ -122,6 +130,7 @@ _g_k_master:     .space 32
 _g_k_wrap:       .space 32
 _g_k_audit:      .space 32
 _g_k_meta:       .space 32
+_g_k_store:      .space 32
 _g_pepper:       .space 32
 _g_verifier:     .space 32
 _g_master_fp:    .space 32

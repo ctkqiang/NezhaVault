@@ -558,6 +558,102 @@ _valid_capid:
     mov     x0, #0
     ret
 
+// 持久化落盘同步：在 macOS 上优先调用 fcntl(fd, F_FULLFSYNC) 确保数据刷入持久介质，
+// 遇到 EINTR 自动重试；若底层文件系统不支持 F_FULLFSYNC 则回退至 SYS_fsync。
+// 成功返回 0，失败返回负 errno。
+.globl  _fsync_durable
+.p2align 2
+_fsync_durable:
+    stp     x19, x20, [sp, #-16]!
+    mov     x19, x0
+
+.Lfd_full:
+    mov     x0, x19
+    mov     x1, #F_FULLFSYNC
+    mov     x2, #0
+    SYS     SYS_fcntl
+    cmp     x0, #-EINTR
+    b.eq    .Lfd_full
+    cmp     x0, #0
+    b.ge    .Lfd_ok
+
+.Lfd_fallback:
+    mov     x0, x19
+    SYS     SYS_fsync
+    cmp     x0, #-EINTR
+    b.eq    .Lfd_fallback
+    cmp     x0, #0
+    b.lt    .Lfd_ret
+
+.Lfd_ok:
+    mov     x0, #0
+
+.Lfd_ret:
+    ldp     x19, x20, [sp], #16
+    ret
+
+// 同步路径所在父目录的文件系统元数据（在 rename 之后保证目录项抗掉电）。
+// 提取最后一个 '/' 之前的前缀（无 '/' 时使用 "."），以只读方式打开并调用 _fsync_durable。
+.globl  _fsync_parent_dir
+.p2align 2
+_fsync_parent_dir:
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    stp     x19, x20, [sp, #-32]!
+    sub     sp, sp, #528
+
+    mov     x19, x0
+    bl      _strlen
+    cmp     x0, #511
+    b.hi    .Lfpd_done
+    mov     x20, x0
+    mov     x1, x0
+
+.Lfpd_scan:
+    cbz     x1, .Lfpd_dot
+    sub     x1, x1, #1
+    ldrb    w2, [x19, x1]
+    cmp     w2, #'/'
+    b.ne    .Lfpd_scan
+    cbz     x1, .Lfpd_root
+    mov     x20, x1
+    mov     x0, sp
+    mov     x1, x19
+    mov     x2, x20
+    bl      _memcpy
+    strb    wzr, [sp, x20]
+    b       .Lfpd_open
+
+.Lfpd_root:
+    mov     w2, #'/'
+    strb    w2, [sp]
+    strb    wzr, [sp, #1]
+    b       .Lfpd_open
+
+.Lfpd_dot:
+    mov     w2, #'.'
+    strb    w2, [sp]
+    strb    wzr, [sp, #1]
+
+.Lfpd_open:
+    mov     x0, sp
+    mov     x1, #O_RDONLY
+    mov     x2, #0
+    SYS     SYS_open
+    cmp     x0, #0
+    b.lt    .Lfpd_done
+    mov     x19, x0
+    bl      _fsync_durable
+    mov     x0, x19
+    SYS     SYS_close
+
+.Lfpd_done:
+    mov     x0, #0
+    add     sp, sp, #528
+    ldp     x19, x20, [sp], #32
+    ldp     x29, x30, [sp], #16
+    ret
+
 .section __TEXT,__const
 .p2align 3
 

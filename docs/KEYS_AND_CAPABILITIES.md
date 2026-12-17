@@ -32,6 +32,7 @@ master_fp = SM3("nezha-master-fp-v1" || K_master)
 K_wrap    = HMAC-SM3(K_master, "nezha-wrap-v1")
 K_audit   = HMAC-SM3(K_master, "nezha-audit-v1")
 K_meta    = HMAC-SM3(K_master, "nezha-meta-v1")
+K_store   = HMAC-SM3(K_master, "nezha-store-v2")
 ```
 
 核心使用的精确 ASCII 标签与长度：
@@ -43,6 +44,7 @@ K_meta    = HMAC-SM3(K_master, "nezha-meta-v1")
 | `nezha-wrap-v1` | 13 | `K_wrap` 子密钥标签及包裹 DEK 的 AAD 前缀 |
 | `nezha-audit-v1` | 14 | `K_audit` 子密钥标签 |
 | `nezha-meta-v1` | 13 | `K_meta` 子密钥标签 |
+| `nezha-store-v2` | 14 | `K_store` 外层全文件存储加密子密钥标签 |
 | `nezha-master-fp-v1` | 18 | 主密钥指纹前缀 |
 | `nezha-pepper-v1` | 15 | pepper 加密 AAD |
 | `nezha-cap-wrap-v1` | 17 | 能力密钥包裹 AAD 前缀 |
@@ -54,9 +56,10 @@ K_meta    = HMAC-SM3(K_master, "nezha-meta-v1")
 ### 主密钥隔离
 
 - `K_master` 永不在网络上传输，永不作为请求凭据接受，也永不写入磁盘。
-- 主密钥只用于派生 `K_wrap`、`K_audit` 和 `K_meta`；派生完成后，内存中的 `K_master` 立即清零。
+- 主密钥只用于派生 `K_wrap`、`K_audit`、`K_meta` 和 `K_store`；派生完成后，内存中的 `K_master` 立即清零，且常驻子密钥页在启动解锁后会尝试通过 `mlock()` 锁定在物理内存中。
 - `K_wrap` 负责包裹每个版本的数据加密密钥（DEK）与能力密钥。它不直接加密所有秘密值；每个版本都拥有独立的随机 256 位 DEK。
-- 没有任何操作码会返回 `K_master`、`K_wrap`、`K_audit`、`K_meta`、`pepper` 或批量明文秘密列表。`SECRET_LIST` 与 `SECRET_INSPECT` 只返回元数据；`SECRET_GET` 每次只返回一个秘密版本，并经过权限检查与审计。
+- `K_store` 负责对整份 `store.nezha`（`NZS2` 外层容器）做 AES-256-GCM 认证加密与 4096 字节分桶填充，隐藏所有磁盘元数据。
+- 没有任何操作码会返回 `K_master`、`K_wrap`、`K_audit`、`K_meta`、`K_store`、`pepper` 或批量明文秘密列表。`SECRET_LIST` 与 `SECRET_INSPECT` 只返回元数据；`SECRET_GET` 每次只返回一个秘密版本，并经过权限检查与审计。
 
 ## 3. 秘密加密
 

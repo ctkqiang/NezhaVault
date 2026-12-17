@@ -468,6 +468,9 @@ _process_request:
     SYS     SYS_rename
     cmp     x0, #0
     b.lt    .Lpr_commit_fail
+    adrp    x0, _g_store_path@PAGE
+    add     x0, x0, _g_store_path@PAGEOFF
+    bl      _fsync_parent_dir
     adrp    x0, _g_stage_flag@PAGE
     add     x0, x0, _g_stage_flag@PAGEOFF
     str     wzr, [x0]

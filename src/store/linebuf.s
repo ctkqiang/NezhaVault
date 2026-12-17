@@ -228,12 +228,44 @@ _line_emit:
     adrp    x0, _g_line_len@PAGE
     add     x0, x0, _g_line_len@PAGEOFF
     ldr     x21, [x0]
+    cmp     x19, #-1
+    b.eq    .Lle_mem
     mov     x0, x19
     adrp    x1, _g_linebuf@PAGE
     add     x1, x1, _g_linebuf@PAGEOFF
     mov     x2, x21
     bl      _write_all
     cbnz    x0, .Lle_ret
+    b       .Lle_hmac
+
+.Lle_mem:
+    adrp    x0, _g_stage_buf@PAGE
+    add     x0, x0, _g_stage_buf@PAGEOFF
+    ldr     x22, [x0]
+    cbz     x22, .Lle_mem_err
+    adrp    x0, _g_stage_len@PAGE
+    add     x0, x0, _g_stage_len@PAGEOFF
+    ldr     x2, [x0]
+    adrp    x0, _g_stage_cap@PAGE
+    add     x0, x0, _g_stage_cap@PAGEOFF
+    ldr     x3, [x0]
+    cmp     x2, x3
+    b.hi    .Lle_mem_err
+    sub     x3, x3, x2
+    cmp     x21, x3
+    b.hi    .Lle_mem_err
+    add     x0, x22, x2
+    adrp    x1, _g_linebuf@PAGE
+    add     x1, x1, _g_linebuf@PAGEOFF
+    mov     x2, x21
+    bl      _memcpy
+    adrp    x0, _g_stage_len@PAGE
+    add     x0, x0, _g_stage_len@PAGEOFF
+    ldr     x2, [x0]
+    add     x2, x2, x21
+    str     x2, [x0]
+
+.Lle_hmac:
     cbz     x20, .Lle_ok
     mov     x0, x20
     adrp    x1, _g_linebuf@PAGE
@@ -243,6 +275,10 @@ _line_emit:
 
 .Lle_ok:
     mov     x0, #0
+    b       .Lle_ret
+
+.Lle_mem_err:
+    mov     x0, #-EINVAL
 
 .Lle_ret:
     ldp     x21, x22, [sp, #16]

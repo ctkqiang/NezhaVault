@@ -20,6 +20,7 @@ _cmd_serve:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
 
+    bl      _ignore_sigpipe
     bl      _build_store_paths
     cbnz    x0, .Lserve_nostore
     bl      _store_map_file
@@ -31,8 +32,22 @@ _cmd_serve:
     mov     x20, x1
     mov     x0, x19
     mov     x1, x20
+    bl      _store_parse_nzs2_hdr
+    cmp     x0, #0
+    b.lt    .Lserve_malformed
+    b.eq    .Lserve_is_nzs2
+    // 向后兼容旧版 v1 文本存储（下次写入将自动升级为 NZS2 加密容器）。
+    mov     x22, #0
+    mov     x0, x19
+    mov     x1, x20
     bl      _store_parse
     cbnz    x0, .Lserve_malformed
+    b       .Lserve_read_pw
+
+.Lserve_is_nzs2:
+    mov     x22, #1
+
+.Lserve_read_pw:
     mov     w0, #0
     bl      _read_passphrase
     cbz     x0, .Lserve_pw_ok
@@ -127,10 +142,24 @@ _cmd_serve:
     cbz     x21, .Lserve_fail_integrity
     bl      _derive_subkeys
     bl      _zero_working_keys
+    bl      _mlock_keys
+    cbz     x22, .Lserve_v1_mac
+    mov     x0, x19
+    mov     x1, x20
+    bl      _store_unlock_nzs2
+    cbnz    x0, .Lserve_fail_integrity
+    b       .Lserve_store_ok
+
+.Lserve_v1_mac:
     mov     x0, x19
     mov     x1, x20
     bl      _store_verify_mac
     cbnz    x0, .Lserve_fail_integrity
+
+.Lserve_store_ok:
+    mov     x0, x19
+    mov     x1, x20
+    bl      _secure_zero
     mov     x0, x19
     mov     x1, x20
     SYS     SYS_munmap
@@ -228,6 +257,9 @@ _cmd_serve:
 .Lserve_ret_munmap:
     mov     x21, x0
     bl      _zero_key_material
+    mov     x0, x19
+    mov     x1, x20
+    bl      _secure_zero
     mov     x0, x19
     mov     x1, x20
     SYS     SYS_munmap

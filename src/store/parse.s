@@ -645,14 +645,17 @@ _state_normalize:
     ldp     x29, x30, [sp], #16
     ret
 
-// 以只读方式打开 store.nezha 并通过 lseek 与 mmap 映射到内存。
-// 成功时返回映射指针与文件大小，失败时返回负 errno，供服务启动阶段解析与校验。
+// 以只读无符号链接方式打开 store.nezha，并将整个文件读入私密可读写匿名内存缓冲。
+// 避免 MAP_PRIVATE 页缓存 TOCTOU 与外部截断导致的 SIGBUS，并允许原地解密 NZS2 容器。
+// 成功返回 (buf_ptr, file_len)；空文件或超限返回 -EINVAL；其他错误返回负 errno。
 .globl  _store_map_file
 .p2align 2
 _store_map_file:
     stp     x29, x30, [sp, #-16]!
-    stp     x19, x20, [sp, #-48]!
+    mov     x29, sp
+    stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
 
     adrp    x0, _g_store_path@PAGE
     add     x0, x0, _g_store_path@PAGEOFF
@@ -669,22 +672,61 @@ _store_map_file:
     cmp     x0, #0
     b.lt    .Lsmf_bad
     cbz     x0, .Lsmf_empty
+    ldr     x1, =NZS2_MAX_SIZE
+    cmp     x0, x1
+    b.hi    .Lsmf_empty
     mov     x20, x0
+    mov     x0, x19
+    mov     x1, #0
+    mov     x2, #0
+    SYS     SYS_lseek
+    cmp     x0, #0
+    b.lt    .Lsmf_bad
     mov     x0, #0
     mov     x1, x20
-    mov     x2, #PROT_READ
-    mov     x3, #MAP_PRIVATE
-    mov     x4, x19
+    mov     x2, #(PROT_READ|PROT_WRITE)
+    mov     x3, #(MAP_PRIVATE|MAP_ANON)
+    mov     x4, #-1
     mov     x5, #0
     SYS     SYS_mmap
     cmp     x0, #0
     b.lt    .Lsmf_bad
     mov     x21, x0
+    mov     x22, #0
+
+.Lsmf_rd_loop:
+    cmp     x22, x20
+    b.hs    .Lsmf_rd_done
+    mov     x0, x19
+    add     x1, x21, x22
+    sub     x2, x20, x22
+    SYS     SYS_read
+    cmp     x0, #0
+    b.gt    .Lsmf_rd_adv
+    cmp     x0, #-EINTR
+    b.eq    .Lsmf_rd_loop
+    b       .Lsmf_rd_fail
+
+.Lsmf_rd_adv:
+    add     x22, x22, x0
+    b       .Lsmf_rd_loop
+
+.Lsmf_rd_done:
     mov     x0, x19
     SYS     SYS_close
     mov     x0, x21
     mov     x1, x20
     b       .Lsmf_ret
+
+.Lsmf_rd_fail:
+    mov     x0, x21
+    mov     x1, x20
+    bl      _secure_zero
+    mov     x0, x21
+    mov     x1, x20
+    SYS     SYS_munmap
+    mov     x0, #-EIO
+    b       .Lsmf_bad
 
 .Lsmf_empty:
     mov     x0, #-EINVAL
@@ -696,6 +738,171 @@ _store_map_file:
     mov     x0, x20
 
 .Lsmf_ret:
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ldp     x29, x30, [sp], #16
+    ret
+
+// 检测并解析 NZS2 不透明加密存储的 192 字节头部。
+// 返回值：0 = 合法 NZS2 头部（已加载 salt/verifier/master_fp/pepper_* 与 iterations）；
+//         1 = 非 NZS2 魔数（调用方可回退解析旧版 v1 文本存储）；
+//        -1 = 魔数为 NZS2 但头部或文件尺寸损坏。
+.globl  _store_parse_nzs2_hdr
+.p2align 2
+_store_parse_nzs2_hdr:
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    stp     x19, x20, [sp, #-32]!
+
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #4
+    b.lo    .Lnz2_not
+    mov     x0, x19
+    bl      _be32_load
+    movz    w1, #0x5332
+    movk    w1, #0x4e5a, lsl #16
+    cmp     w0, w1
+    b.ne    .Lnz2_not
+
+    // 确认总长度 >= 192 + 4096 + 16 且密文长度为 4096 的正整数倍。
+    ldr     x1, =(NZS2_HDR + NZS2_PAD + 16)
+    cmp     x20, x1
+    b.lo    .Lnz2_bad
+    sub     x1, x20, #(NZS2_HDR + 16)
+    tst     x1, #(NZS2_PAD - 1)
+    b.ne    .Lnz2_bad
+
+    add     x0, x19, #NZ2_VER
+    bl      _be32_load
+    cmp     w0, #NZS2_VER
+    b.ne    .Lnz2_bad
+    add     x0, x19, #NZ2_FLAGS
+    bl      _be32_load
+    cbnz    w0, .Lnz2_bad
+    add     x0, x19, #NZ2_RSV
+    bl      _be64_load
+    cbnz    x0, .Lnz2_bad
+    add     x0, x19, #NZ2_ITER
+    bl      _be32_load
+    cmp     w0, #1
+    b.lo    .Lnz2_bad
+    ldr     w1, =5000000
+    cmp     w0, w1
+    b.hi    .Lnz2_bad
+    adrp    x1, _g_iterations@PAGE
+    add     x1, x1, _g_iterations@PAGEOFF
+    str     w0, [x1]
+
+    adrp    x0, _g_salt@PAGE
+    add     x0, x0, _g_salt@PAGEOFF
+    add     x1, x19, #NZ2_SALT
+    mov     x2, #32
+    bl      _memcpy
+    adrp    x0, _g_verifier@PAGE
+    add     x0, x0, _g_verifier@PAGEOFF
+    add     x1, x19, #NZ2_VERIFIER
+    mov     x2, #32
+    bl      _memcpy
+    adrp    x0, _g_master_fp@PAGE
+    add     x0, x0, _g_master_fp@PAGEOFF
+    add     x1, x19, #NZ2_MASTERFP
+    mov     x2, #32
+    bl      _memcpy
+    adrp    x0, _g_pepper_nonce@PAGE
+    add     x0, x0, _g_pepper_nonce@PAGEOFF
+    add     x1, x19, #NZ2_PEPNONCE
+    mov     x2, #12
+    bl      _memcpy
+    adrp    x0, _g_pepper_ct@PAGE
+    add     x0, x0, _g_pepper_ct@PAGEOFF
+    add     x1, x19, #NZ2_PEPCT
+    mov     x2, #32
+    bl      _memcpy
+    adrp    x0, _g_pepper_tag@PAGE
+    add     x0, x0, _g_pepper_tag@PAGEOFF
+    add     x1, x19, #NZ2_PEPTAG
+    mov     x2, #16
+    bl      _memcpy
+    mov     x0, #0
+    b       .Lnz2_ret
+
+.Lnz2_not:
+    mov     x0, #1
+    b       .Lnz2_ret
+
+.Lnz2_bad:
+    mov     x0, #-1
+
+.Lnz2_ret:
+    ldp     x19, x20, [sp], #32
+    ldp     x29, x30, [sp], #16
+    ret
+
+// 使用已派生的 K_store 原地解密并认证 NZS2 容器载荷，随后解析并校验内部存储与 meta.mac。
+// 任何标签失败、长度越界或内部格式错误均返回 -1。
+.globl  _store_unlock_nzs2
+.p2align 2
+_store_unlock_nzs2:
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+
+    mov     x19, x0
+    mov     x20, x1
+    sub     x21, x20, #(NZS2_HDR + 16)
+    adrp    x0, _g_k_store@PAGE
+    add     x0, x0, _g_k_store@PAGEOFF
+    add     x1, x19, #NZ2_OUTERNONCE
+    mov     x2, x19
+    mov     x3, #NZS2_HDR
+    add     x4, x19, #NZS2_HDR
+    mov     x5, x21
+    add     x6, x19, #NZS2_HDR
+    add     x7, x19, #NZS2_HDR
+    add     x7, x7, x21
+    bl      _aes_gcm_decrypt_key
+    cbnz    x0, .Lnz2u_bad
+
+    add     x0, x19, #NZS2_HDR
+    bl      _be32_load
+    mov     x22, x0
+    cmp     x22, #74
+    b.lo    .Lnz2u_bad
+    add     x1, x22, #4
+    cmp     x1, x21
+    b.hi    .Lnz2u_bad
+
+    // 校验填充字节全为零，避免隐蔽篡改或非规范填充。
+    add     x2, x19, #NZS2_HDR
+    add     x2, x2, x1
+    sub     x3, x21, x1
+
+.Lnz2u_pad:
+    cbz     x3, .Lnz2u_parse
+    ldrb    w4, [x2], #1
+    cbnz    w4, .Lnz2u_bad
+    sub     x3, x3, #1
+    b       .Lnz2u_pad
+
+.Lnz2u_parse:
+    add     x0, x19, #(NZS2_HDR + 4)
+    mov     x1, x22
+    bl      _store_parse
+    cbnz    x0, .Lnz2u_bad
+    add     x0, x19, #(NZS2_HDR + 4)
+    mov     x1, x22
+    bl      _store_verify_mac
+    cbnz    x0, .Lnz2u_bad
+    mov     x0, #0
+    b       .Lnz2u_ret
+
+.Lnz2u_bad:
+    mov     x0, #-1
+
+.Lnz2u_ret:
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #48
     ldp     x29, x30, [sp], #16
