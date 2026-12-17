@@ -38,6 +38,7 @@ usage() {
   test                          运行密码学自检、集成测试与文档检查
 
 秘密管理（支持位置简写或 --flag）:
+  all [prefix] [--versions]     彩色表格总览所有密钥（值已脱敏 + 时间戳）
   put <name> <value>            写入秘密（自动生成新版本）
   get <name> [version]          读取秘密（默认活跃版本，加 --raw 不附加换行）
   list [prefix]                 列出秘密元数据（不含明文）
@@ -284,7 +285,7 @@ case "$cmd" in
         NEZHA_ENV="$ENV_FILE" "$ADMIN_BIN" audit-verify
         NEZHA_ENV="$ENV_FILE" "$ADMIN_BIN" audit-tail --count 10
         ;;
-    hello|put|get|inspect|list|deprecate|activate|revoke|destroy|cap-issue|cap-list|cap-revoke|cap-rotate|cap-inspect|audit-head|audit-verify|audit-tail|shutdown)
+    hello|all|put|get|inspect|list|deprecate|activate|revoke|destroy|cap-issue|cap-list|cap-revoke|cap-rotate|cap-inspect|audit-head|audit-verify|audit-tail|shutdown)
         cmd_admin "$cmd" "$@"
         ;;
     *)

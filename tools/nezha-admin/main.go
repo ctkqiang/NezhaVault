@@ -342,35 +342,6 @@ func (c *client) call(op byte, body []byte, flags uint16) (byte, []tlvPair, uint
 	return status, tlvs, aseq, err
 }
 
-// 以可读形式打印响应 TLV 列表到指定输出流。
-// 字符串与标识类字段直接显示文本，能力密钥以十六进制输出，嵌套 RECORD 递归展开。
-func dumpTLVs(w io.Writer, tlvs []tlvPair, indent string) {
-	for _, tv := range tlvs {
-		switch tv.tag {
-		case tagName, tagDevID, tagCapID, tagWho, tagVaultID, tagSuite, tagNamePrefix:
-			fmt.Fprintf(w, "%s0x%04x %s\n", indent, tv.tag, string(tv.val))
-		case tagValue:
-			fmt.Fprintf(w, "%s0x%04x (%d bytes) %s\n", indent, tv.tag, len(tv.val), string(tv.val))
-		case tagCapSecret:
-			fmt.Fprintf(w, "%s0x%04x %s\n", indent, tv.tag, hex.EncodeToString(tv.val))
-		case tagRecord:
-			fmt.Fprintf(w, "%s0x%04x record:\n", indent, tv.tag)
-			sub, err := parseTLVs(tv.val)
-			if err != nil {
-				fmt.Fprintf(w, "%s  <invalid nested tlv: %v>\n", indent, err)
-			} else {
-				dumpTLVs(w, sub, indent+"  ")
-			}
-		default:
-			if len(tv.val) <= 8 {
-				fmt.Fprintf(w, "%s0x%04x %s\n", indent, tv.tag, hex.EncodeToString(tv.val))
-			} else {
-				fmt.Fprintf(w, "%s0x%04x (%d bytes) %s\n", indent, tv.tag, len(tv.val), hex.EncodeToString(tv.val))
-			}
-		}
-	}
-}
-
 // 输出命令行用法与支持的操作命令列表。
 // 列出全局参数、环境变量以及各子命令的选项说明。
 func usage() {
@@ -379,6 +350,7 @@ usage: nezha-admin [--socket PATH] [--admin-id|--cap-id ID] [--admin-key|--cap-k
 env:   NEZHA_SOCKET, NEZHA_ADMIN_ID/NEZHA_CAP_ID, NEZHA_ADMIN_KEY/NEZHA_CAP_KEY, NEZHA_DEV_ID (or auto-loaded from $NEZHA_ENV / ~/.nezha/admin.env)
 commands (flags or positional shorthand both work):
   hello
+  all [prefix] [--versions]       | 彩色 TUI 表格总览所有密钥（值已脱敏 + 时间戳）
   put <name> <value>              | put --name N --value V [--cas N]
   get <name> [version]            | get --name N [--version V] [--raw]
   inspect <name>                  | inspect --name N
@@ -583,6 +555,9 @@ func main() {
 	var body []byte
 	var flags uint16
 	rawOutput := false
+	isAllCmd := false
+	showAllVersions := false
+	colorMode := "auto"
 	sub := flag.NewFlagSet(cmd, flag.ExitOnError)
 	var name, value, prefix, dev, capID string
 	var version, expected, count, from, expiresU uint64
@@ -590,6 +565,28 @@ func main() {
 	case "hello":
 		sub.Parse(rest)
 		op = opHello
+	case "all":
+		var forceColor, noColor bool
+		sub.StringVar(&prefix, "prefix", "", "")
+		sub.BoolVar(&showAllVersions, "versions", false, "")
+		sub.BoolVar(&forceColor, "color", false, "")
+		sub.BoolVar(&noColor, "no-color", false, "")
+		sub.Parse(reorderFlags(rest, map[string]bool{
+			"versions": true,
+			"color":    true,
+			"no-color": true,
+		}))
+		seen := visitedFlags(sub)
+		if !seen["prefix"] && len(sub.Args()) >= 1 {
+			prefix = sub.Args()[0]
+		}
+		if forceColor {
+			colorMode = "always"
+		}
+		if noColor {
+			colorMode = "never"
+		}
+		isAllCmd = true
 	case "put":
 		sub.StringVar(&name, "name", "", "")
 		sub.StringVar(&value, "value", "", "")
@@ -841,14 +838,17 @@ func main() {
 		verbose:   verbose,
 	}
 
+	if isAllCmd {
+		os.Exit(runAllTable(c, prefix, showAllVersions, colorMode))
+	}
+
 	status, tlvs, aseq, err := c.call(op, body, flags)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "rpc:", err)
 		os.Exit(1)
 	}
 	if status != 0 {
-		fmt.Fprintf(os.Stderr, "error status=%d audit_seq=%d\n", status, aseq)
-		dumpTLVs(os.Stderr, tlvs, "")
+		printErrorStatus(status, aseq, tlvs)
 		os.Exit(1)
 	}
 	if op == opSecretGet {
@@ -867,12 +867,12 @@ func main() {
 			}
 		}
 		if c.verbose {
-			fmt.Fprintf(os.Stderr, "version=%d state=%d audit_seq=%d\n", beU32(versionVal), beU8(stateVal), aseq)
+			fmt.Fprintf(os.Stderr, "version=v%d state=%s audit_seq=%d\n", beU32(versionVal), formatSecretState(beU8(stateVal)), aseq)
 		}
 		return
 	}
-	fmt.Printf("status=0 audit_seq=%d\n", aseq)
-	dumpTLVs(os.Stdout, tlvs, "")
+	fmt.Printf("ok audit_seq=%d\n", aseq)
+	dumpReadableTLVs(os.Stdout, tlvs, "")
 }
 
 // 从字节切片读取大端序 32 位整数。

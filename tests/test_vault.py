@@ -1665,6 +1665,26 @@ def test_response_overflow_and_nezha_admin():
                 p.stdout,
                 p.stderr,
             )
+            # 验证 all 脱敏表格视图：展示名称、末四位掩码与状态，且绝不输出明文。
+            p = subprocess.run(
+                base + ["all", "--no-color"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 0, p.stderr
+            assert b"cli_k" in p.stdout
+            assert "••••••••data".encode("utf-8") in p.stdout, p.stdout
+            assert b"v2_data" not in p.stdout, p.stdout
+            p = subprocess.run(
+                base + ["all", "--versions", "--color"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 0, p.stderr
+            assert b"\x1b[" in p.stdout and b"<erased>" in p.stdout
+            assert b"v2_data" not in p.stdout
         c_peer.close()
         c.close()
     finally:

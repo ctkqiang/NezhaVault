@@ -173,10 +173,12 @@ demo: $(BUILD_BINS)
 	printf '  %b1/5%b 初始化密库并启动守护进程...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
 	NEZHA_HOME="$$tmp" NEZHA_PASSPHRASE="demo-passphrase-1234" NEZHA_ITERATIONS=1000 ./nezha init >/dev/null; \
 	NEZHA_HOME="$$tmp" NEZHA_PASSPHRASE="demo-passphrase-1234" ./nezha start | sed 's/^/      /'; \
-	printf '  %b2/5%b 写入并读取秘密 api_key...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
+	printf '  %b2/5%b 写入、读取并总览脱敏表格 (./nezha all)...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
 	NEZHA_HOME="$$tmp" ./nezha put api_key "sk-nezha-demo-9999" >/dev/null; \
+	NEZHA_HOME="$$tmp" ./nezha put prod_db_pass "pg-secret-4242" >/dev/null; \
 	got="$$(NEZHA_HOME="$$tmp" ./nezha get api_key --raw)"; \
 	printf '      api_key = %b%s%b\n' "$$C_GRN" "$$got" "$$C_RST"; \
+	NEZHA_HOME="$$tmp" ./nezha all | sed 's/^/      /'; \
 	printf '  %b3/5%b 签发受限开发者能力 (worker1 · read,inspect,list · 前缀 prod_)...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \
 	NEZHA_HOME="$$tmp" ./nezha cap-issue worker1 read,inspect,list prod_ | sed 's/^/      /'; \
 	printf '  %b4/5%b 校验哈希链审计日志...\n' "$$C_CYN$$C_BLD" "$$C_RST"; \

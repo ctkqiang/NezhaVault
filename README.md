@@ -40,22 +40,24 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 ./nezha init
 ./nezha start
 
-# 3. 写入、读取、检查秘密与签发开发者能力
+# 3. 写入、总览（脱敏表格）、读取与签发开发者能力
 ./nezha put api_key "sk-live-1234"
+./nezha all
 ./nezha get api_key
-./nezha inspect api_key
 ./nezha cap-issue worker1 read,inspect,list prod_
 ./nezha audit
 ./nezha stop
 ```
 
-所有数据默认存放在 `~/.nezha/`（可通过 `NEZHA_HOME` 指定目录）。
+所有数据默认存放在 `~/.nezha/`（可通过 `NEZHA_HOME` 指定目录）。运行 `make install` 后可直接在任意目录使用全局命令 `nezha`。
 
 ---
 
 ## 如何写入与获取密钥值
 
 ### 1. 写入与更新密钥
+
+> 命名规则：密钥名称、前缀与开发者标识仅允许小写字母、数字、下划线与连字符（`[a-z0-9_-]`，最长 64 字节，不可包含 `.` 或大写字母）。
 
 ```sh
 # 写入新密钥（生成 v1）
@@ -68,7 +70,30 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 ./nezha put api_key "sk-live-v3" --cas 2
 ```
 
-### 2. 读取密钥值
+### 2. 一键查看所有密钥（彩色脱敏表格）
+
+`./nezha all` 仅调用只读元数据接口，**全程不传输、不解密明文**，在终端中以彩色表格展示每个密钥的脱敏值（末四位掩码）、状态、版本、更新时间与 SM3 摘要：
+
+```sh
+./nezha all                 # 彩色表格总览所有密钥（每条显示当前活跃/最新版本）
+./nezha all prod_           # 按前缀过滤
+./nezha all --versions      # 展开查看所有历史版本
+./nezha all --no-color      # 关闭 ANSI 配色（管道或日志场景自动关闭）
+```
+
+输出示例：
+
+```text
+◆ 哪吒密库 · 密钥总览 (2 项 · 值已脱敏)
+╭──────────────┬───────┬────────────┬──────────────────┬─────────────────────┬───────────────╮
+│ NAME         │ VER   │ STATE      │ VALUE (REDACTED) │ UPDATED             │ SM3           │
+├──────────────┼───────┼────────────┼──────────────────┼─────────────────────┼───────────────┤
+│ api_key      │ v2/2  │ ● active   │ ••••••••9999     │ 2026-12-17 20:45:10 │ 31fb1d128d30… │
+│ prod_db_pass │ v1    │ ● active   │ ••••••••4242     │ 2026-12-17 20:45:12 │ 8a91c4e07f12… │
+╰──────────────┴───────┴────────────┴──────────────────┴─────────────────────┴───────────────╯
+```
+
+### 3. 读取密钥值
 
 ```sh
 # 读取当前活跃版本（带尾部换行，适合终端查看）
@@ -85,7 +110,7 @@ export API_KEY="$(./nezha get api_key --raw)"
 ./nezha get api_key 1 --raw
 ```
 
-### 3. 只查看元数据（不暴露明文）
+### 4. 只查看元数据（不暴露明文）
 
 ```sh
 ./nezha list                    # 列出所有密钥名称及活跃版本
@@ -93,7 +118,7 @@ export API_KEY="$(./nezha get api_key --raw)"
 ./nezha inspect api_key         # 查看全部版本的状态、时间、末四位与 SM3 摘要（无明文）
 ```
 
-### 4. 在生产应用中使用受限开发者能力读取
+### 5. 在生产应用中使用受限开发者能力读取
 
 建议为每个应用或工作节点签发最小权限的开发者能力，而不是分发管理员密钥：
 
@@ -101,8 +126,8 @@ export API_KEY="$(./nezha get api_key --raw)"
 # 1) 管理员签发只读能力（仅允许访问 prod_ 开头的密钥）
 ./nezha cap-issue worker1 read,inspect,list prod_
 # 从输出中记下：
-#   0x000c -> 16 位十六进制 cap_id
-#   0x000b -> 64 位十六进制 cap_key（仅显示一次）
+#   cap_id=<16位十六进制>
+#   cap_key=<64位十六进制>（仅显示一次）
 
 # 2) 应用侧使用该开发者能力读取密钥值
 ./build/nezha-admin \
@@ -116,6 +141,21 @@ export API_KEY="$(./nezha get api_key --raw)"
 NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
   ./build/nezha-admin get prod_api_key --raw
 ```
+
+### 6. 全部 `./nezha` 命令速查表
+
+| 分类 | 命令 | 说明 |
+| --- | --- | --- |
+| 生命周期 | `./nezha build` / `init` / `start` / `stop` / `restart` / `status` | 构建、初始化、启停与状态查看 |
+| 秘密总览与读写 | `./nezha all [prefix] [--versions]` | 彩色 TUI 表格查看全部密钥（脱敏值 + 时间戳） |
+| 秘密总览与读写 | `./nezha put <name> <value> [--cas N]` | 写入/轮换密钥，自动递增版本号 |
+| 秘密总览与读写 | `./nezha get <name> [version] [--raw]` | 读取活跃版本或指定历史版本明文 |
+| 秘密总览与读写 | `./nezha list [prefix]` / `inspect <name>` | 查看纯元数据与 SM3 摘要 |
+| 版本状态控制 | `./nezha deprecate <name> <ver>` / `activate <name> <ver>` | 弃用或重新激活指定版本 |
+| 密码学擦除 | `./nezha revoke <name> <ver>` / `destroy <name> [ver]` | 吊销并擦除密文，或彻底销毁（省去 ver 销毁全部版本） |
+| 能力管理 | `./nezha cap-issue <dev> <scopes> [prefix]` | 签发开发者能力（`scopes` 支持 `read,inspect,list,write,all` 或十六进制） |
+| 能力管理 | `./nezha cap-list [dev]` / `cap-inspect <id>` / `cap-rotate <id>` / `cap-revoke <id>` | 列出、检查、轮换或吊销能力 |
+| 审计日志 | `./nezha audit` / `audit-verify` / `audit-head` / `audit-tail` | 校验哈希链完整性并查看最近审计记录 |
 
 > 提示：即使服务停止、重启或异常被杀，已写入的密钥都已以全文件加密 `NZS2` 格式落盘在 `~/.nezha/store.nezha`，不会丢失；重新执行 `./nezha start` 输入口令即可恢复读取。
 
