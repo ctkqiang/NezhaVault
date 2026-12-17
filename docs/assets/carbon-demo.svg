@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="520" viewBox="0 0 920 520" role="img" aria-label="make demo — 5-step end-to-end vault demo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1D1216"/>
+      <stop offset="50%" stop-color="#2B161B"/>
+      <stop offset="100%" stop-color="#15141C"/>
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D4A359" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#C8232C" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#D4A359" stop-opacity="0.45"/>
+    </linearGradient>
+    <filter id="shadow" x="-8%" y="-8%" width="116%" height="118%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#000000" flood-opacity="0.58"/>
+    </filter>
+    <style>
+      .mono { font-family: 'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, 'PingFang SC', monospace; font-size: 12.6px; }
+      .title { font-family: 'SF Mono', Menlo, monospace; font-size: 12px; fill: #968C80; }
+      .dim { fill: #847B71; }
+      .fg { fill: #F2ECE1; }
+      .red { fill: #E54852; font-weight: 700; }
+      .cyn { fill: #67C5DC; font-weight: 700; }
+      .grn { fill: #47C78E; font-weight: 700; }
+      .yel { fill: #E2B366; font-weight: 600; }
+      .brz { fill: #D4A359; }
+    </style>
+  </defs>
+
+  <rect width="920" height="520" rx="16" fill="url(#bg)"/>
+  <g filter="url(#shadow)">
+    <rect x="36" y="28" width="848" height="464" rx="12" fill="#0D0B0F" stroke="url(#borderGrad)" stroke-width="1.2"/>
+    <path d="M 36 66 L 884 66" stroke="#251F24" stroke-width="1"/>
+    <circle cx="60" cy="47" r="6" fill="#FF5F56"/>
+    <circle cx="80" cy="47" r="6" fill="#FFBD2E"/>
+    <circle cx="100" cy="47" r="6" fill="#27C93F"/>
+    <text x="460" y="51" text-anchor="middle" class="title">nezha — make demo</text>
+  </g>
+
+  <text x="62" y="96" class="mono"><tspan class="grn">➜</tspan><tspan class="brz"> NezhaVault </tspan><tspan class="fg">make demo</tspan></text>
+  <text x="62" y="124" class="mono"><tspan class="red">◆ 哪吒密库 · 一键演示</tspan><tspan class="dim"> (临时隔离目录，退出自动清理)</tspan></text>
+  <line x1="62" y1="136" x2="858" y2="136" stroke="#292329" stroke-width="1"/>
+
+  <text x="62" y="160" class="mono"><tspan class="cyn">  1/5 </tspan><tspan class="fg">初始化密库并启动守护进程...</tspan></text>
+  <text x="62" y="182" class="mono dim">      哪吒密库已启动 (pid=73581, socket=/tmp/.../nezha.sock)</text>
+
+  <text x="62" y="208" class="mono"><tspan class="cyn">  2/5 </tspan><tspan class="fg">写入多版本、读取并总览脱敏表格 (./nezha all)...</tspan></text>
+  <text x="62" y="230" class="mono"><tspan class="dim">      api_key (最新)   = </tspan><tspan class="grn">sk-nezha-new-9999</tspan></text>
+  <text x="62" y="250" class="mono"><tspan class="dim">      api_key.1 (旧版) = </tspan><tspan class="yel">sk-nezha-old-1111</tspan></text>
+
+  <text x="62" y="278" class="mono"><tspan class="cyn">  3/5 </tspan><tspan class="fg">签发受限开发者能力 (worker1 · read,inspect,list · 前缀 prod_)...</tspan></text>
+  <text x="62" y="299" class="mono"><tspan class="dim">      ok audit_seq=9  |  </tspan><tspan class="brz">cap_id=</tspan><tspan class="fg">e31e3222bfa1c1aa</tspan><tspan class="dim">  |  </tspan><tspan class="brz">scopes=</tspan><tspan class="fg">0x00000007 (read,inspect,list)</tspan></text>
+  <text x="62" y="319" class="mono"><tspan class="dim">      </tspan><tspan class="brz">cap_key=</tspan><tspan class="dim">4a8e5f74dc50eab28279af2bd372e7c3a525cf1084e3e5fbb42054342ba83d01</tspan></text>
+
+  <text x="62" y="347" class="mono"><tspan class="cyn">  4/5 </tspan><tspan class="fg">校验哈希链审计日志...</tspan></text>
+  <text x="62" y="368" class="mono"><tspan class="dim">      ok audit_seq=10  |  </tspan><tspan class="brz">count=</tspan><tspan class="fg">9</tspan><tspan class="dim">  |  </tspan><tspan class="brz">audit_hash=</tspan><tspan class="dim">9c2fcc14f8f889164ab54ea3e07f1af1…</tspan></text>
+
+  <text x="62" y="396" class="mono"><tspan class="cyn">  5/5 </tspan><tspan class="fg">优雅关闭服务并清理临时目录...</tspan></text>
+  <text x="62" y="417" class="mono dim">      哪吒密库已停止</text>
+
+  <text x="62" y="456" class="mono"><tspan class="grn">  ✓ 演示完成！运行 ./nezha init &amp;&amp; ./nezha start 即可开始正式使用</tspan></text>
+</svg>

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="585" viewBox="0 0 920 585" role="img" aria-label="make test — 17/17 integration tests passing">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#191118"/>
+      <stop offset="50%" stop-color="#27141A"/>
+      <stop offset="100%" stop-color="#14131B"/>
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D4A359" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#C8232C" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#D4A359" stop-opacity="0.45"/>
+    </linearGradient>
+    <filter id="shadow" x="-8%" y="-8%" width="116%" height="118%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#000000" flood-opacity="0.58"/>
+    </filter>
+    <style>
+      .mono { font-family: 'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace; font-size: 12.8px; }
+      .title { font-family: 'SF Mono', Menlo, monospace; font-size: 12px; fill: #968C80; }
+      .dim { fill: #847B71; }
+      .fg { fill: #F2ECE1; }
+      .grn { fill: #47C78E; font-weight: 700; }
+      .blu { fill: #67C5DC; font-weight: 700; }
+      .brz { fill: #D4A359; }
+      .red { fill: #E54852; font-weight: 700; }
+    </style>
+  </defs>
+
+  <rect width="920" height="585" rx="16" fill="url(#bg)"/>
+  <g filter="url(#shadow)">
+    <rect x="36" y="28" width="848" height="529" rx="12" fill="#0D0B0F" stroke="url(#borderGrad)" stroke-width="1.2"/>
+    <path d="M 36 66 L 884 66" stroke="#251F24" stroke-width="1"/>
+    <circle cx="60" cy="47" r="6" fill="#FF5F56"/>
+    <circle cx="80" cy="47" r="6" fill="#FFBD2E"/>
+    <circle cx="100" cy="47" r="6" fill="#27C93F"/>
+    <text x="460" y="51" text-anchor="middle" class="title">nezha — make test (arm64 macOS)</text>
+  </g>
+
+  <text x="62" y="96" class="mono"><tspan class="grn">➜</tspan><tspan class="brz"> NezhaVault </tspan><tspan class="fg">make test</tspan></text>
+  <text x="62" y="122" class="mono"><tspan class="blu">  SELF </tspan><tspan class="dim">build/nezha-vault selftest</tspan></text>
+  <text x="62" y="143" class="mono"><tspan class="grn">selftest=ok</tspan></text>
+  <text x="62" y="166" class="mono"><tspan class="blu">  TEST </tspan><tspan class="dim">tests/test_vault.py</tspan></text>
+
+  <text x="62" y="191" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_selftest</tspan></text>
+  <text x="62" y="211" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_init_store_format_and_crypto</tspan><tspan class="dim">            # NZS2 192B hdr + 4KB pad + 0 leak</tspan></text>
+  <text x="62" y="231" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_wrong_passphrase_and_tamper</tspan><tspan class="dim">             # AAD / ct / tag / tail tamper</tspan></text>
+  <text x="62" y="251" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_hello_and_protocol_errors</tspan></text>
+  <text x="62" y="271" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_auth_security</tspan><tspan class="dim">                           # replay / expiry / HMAC-SM3</tspan></text>
+  <text x="62" y="291" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_secret_lifecycle_and_inspect</tspan><tspan class="dim">            # v1/v2/v3 + nonce rotation</tspan></text>
+  <text x="62" y="311" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_state_transitions_and_zeroization</tspan></text>
+  <text x="62" y="331" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_capabilities_scope_prefix_rotate_revoke</tspan></text>
+  <text x="62" y="351" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_cap_expiry_and_input_validation</tspan></text>
+  <text x="62" y="371" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_audit_pipeline_and_tail</tspan><tspan class="dim">                 # SM3 hash chain + K_audit</tspan></text>
+  <text x="62" y="391" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_persistence_shutdown_and_restart</tspan><tspan class="dim">        # F_FULLFSYNC + dir fsync</tspan></text>
+  <text x="62" y="411" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_concurrent_clients</tspan><tspan class="dim">                      # 16 concurrent + pipelining</tspan></text>
+  <text x="62" y="431" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_boundary_64byte_names_and_prefixes</tspan></text>
+  <text x="62" y="451" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_security_hardening_and_validation</tspan></text>
+  <text x="62" y="471" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_store_audit_corruption_and_cli_errors</tspan></text>
+  <text x="62" y="491" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_response_overflow_and_nezha_admin</tspan><tspan class="dim">       # all TUI + testing.1/.2/.3</tspan></text>
+  <text x="62" y="511" class="mono"><tspan class="grn">PASS</tspan><tspan class="fg"> test_v1_backward_compat_and_auto_upgrade</tspan><tspan class="dim">     # v1 -&gt; NZS2 auto-migration</tspan></text>
+
+  <text x="62" y="540" class="mono"><tspan class="grn">✓ all 17 tests passed</tspan><tspan class="dim">  (exit 0)</tspan></text>
+</svg>

@@ -82,20 +82,9 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 ./nezha all --no-color      # 关闭 ANSI 配色（管道或日志场景自动关闭）
 ```
 
-输出示例：
-
-```text
-◆ 哪吒密库 · 密钥总览 (2 个密钥 · 3 个版本 · 新旧全览 · 值已脱敏)
-╭────────────────┬─────┬──────────────┬──────────────────┬─────────────────────┬───────────────╮
-│ KEY            │ VER │ STATE        │ VALUE (REDACTED) │ UPDATED             │ SM3           │
-├────────────────┼─────┼──────────────┼──────────────────┼─────────────────────┼───────────────┤
-│ api_key.2    ★ │ v2  │ ● active     │ ••••••••9999     │ 2026-12-17 21:20:09 │ 8a91c4e07f12… │
-│ └─ api_key.1   │ v1  │ ◐ deprecated │ ••••••••1111     │ 2026-12-17 21:20:05 │ 31fb1d128d30… │
-├────────────────┼─────┼──────────────┼──────────────────┼─────────────────────┼───────────────┤
-│ prod_db_pass.1★│ v1  │ ● active     │ ••••••••4242     │ 2026-12-17 21:20:12 │ f27b2f2c21c8… │
-╰────────────────┴─────┴──────────────┴──────────────────┴─────────────────────┴───────────────╯
-  读取最新: ./nezha get <key> --raw  ·  读取旧版: ./nezha get <key>.<ver> --raw  ·  仅看当前: ./nezha all --active
-```
+<p align="center">
+  <img src="docs/assets/carbon-all.svg" alt="./nezha all 彩色脱敏表格视图" width="880">
+</p>
 
 ### 3. 读取密钥值（支持 `key.version` 指定任意版本）
 
@@ -202,6 +191,10 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 
 运行 `sh demo/run_all.sh` 可一键实测全部已安装语言的极简示例；如需零子进程直连原始 `NZV1` 二进制协议，参见 `demo/raw/` 与 [`demo/README.md`](demo/README.md)。
 
+<p align="center">
+  <img src="docs/assets/carbon-polyglot.svg" alt="sh demo/run_all.sh 多语言接入实测" width="880">
+</p>
+
 ---
 
 ## 构建与常用命令
@@ -237,6 +230,14 @@ make help       # 查看全部构建目标
 | 原始协议接入实测 | `sh demo/run_all.sh --raw` | **9 / 9 已装运行时 PASS** | 零子进程 `NZV1` + SM3 直连校验全部通过 |
 | 静态检查与文档校验 | `make lint` | **PASS** (`docs=ok files=7`) | Markdown 相对链接、`sh -n`、`py_compile`、`gofmt`、`go vet` |
 | 跨平台 CLI 构建与演示 | `make cross && make demo` | **PASS** | 交叉编译 `darwin`/`linux` (`arm64`/`amd64`) 4 产物 + 端到端 5 步演示 |
+
+<p align="center">
+  <img src="docs/assets/carbon-test.svg" alt="make test 17/17 集成测试实测输出" width="880">
+</p>
+
+<p align="center">
+  <img src="docs/assets/carbon-demo.svg" alt="make demo 5步端到端演示实测输出" width="880">
+</p>
 
 ## 持续集成
 

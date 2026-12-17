@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="390" viewBox="0 0 920 390" role="img" aria-label="./nezha all redacted TUI table preview">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E1216"/>
+      <stop offset="50%" stop-color="#2D151B"/>
+      <stop offset="100%" stop-color="#171219"/>
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D4A359" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#C8232C" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#D4A359" stop-opacity="0.45"/>
+    </linearGradient>
+    <filter id="shadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#000000" flood-opacity="0.58"/>
+    </filter>
+    <style>
+      .mono { font-family: 'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, 'PingFang SC', monospace; font-size: 13px; }
+      .title { font-family: 'SF Mono', Menlo, monospace; font-size: 12px; fill: #968C80; }
+      .dim { fill: #7E756B; }
+      .fg { fill: #F2ECE1; }
+      .red { fill: #E54852; font-weight: 700; }
+      .yel { fill: #E2B366; font-weight: 600; }
+      .cyn { fill: #67C5DC; font-weight: 700; }
+      .cyn2 { fill: #67C5DC; }
+      .grn { fill: #47C78E; font-weight: 700; }
+      .mag { fill: #D87EE8; font-weight: 700; }
+      .brz { fill: #D4A359; }
+    </style>
+  </defs>
+
+  <rect width="920" height="390" rx="16" fill="url(#bg)"/>
+  <g filter="url(#shadow)">
+    <rect x="36" y="28" width="848" height="334" rx="12" fill="#0D0B0F" stroke="url(#borderGrad)" stroke-width="1.2"/>
+    <path d="M 36 66 L 884 66" stroke="#251F24" stroke-width="1"/>
+    <circle cx="60" cy="47" r="6" fill="#FF5F56"/>
+    <circle cx="80" cy="47" r="6" fill="#FFBD2E"/>
+    <circle cx="100" cy="47" r="6" fill="#27C93F"/>
+    <text x="460" y="51" text-anchor="middle" class="title">nezha — ./nezha all</text>
+  </g>
+
+  <text x="62" y="96" class="mono">
+    <tspan class="grn">➜</tspan>
+    <tspan class="brz"> NezhaVault </tspan>
+    <tspan class="fg">./nezha all</tspan>
+  </text>
+
+  <text x="62" y="128" class="mono">
+    <tspan class="red">◆ 哪吒密库 · 密钥总览</tspan>
+    <tspan class="dim"> (2 个密钥 · 3 个版本 · 新旧全览 · 值已脱敏)</tspan>
+  </text>
+
+  <!-- Pixel-exact TUI Table Frame -->
+  <rect x="62" y="142" width="796" height="172" rx="6" fill="#121015" stroke="#2F282E" stroke-width="1"/>
+  <line x1="62" y1="178" x2="858" y2="178" stroke="#2F282E" stroke-width="1"/>
+  <line x1="62" y1="264" x2="858" y2="264" stroke="#2F282E" stroke-width="1"/>
+  <!-- Column dividers -->
+  <line x1="242" y1="142" x2="242" y2="314" stroke="#2F282E" stroke-width="1"/>
+  <line x1="302" y1="142" x2="302" y2="314" stroke="#2F282E" stroke-width="1"/>
+  <line x1="436" y1="142" x2="436" y2="314" stroke="#2F282E" stroke-width="1"/>
+  <line x1="588" y1="142" x2="588" y2="314" stroke="#2F282E" stroke-width="1"/>
+  <line x1="744" y1="142" x2="744" y2="314" stroke="#2F282E" stroke-width="1"/>
+
+  <!-- Table Header -->
+  <text y="165" class="mono yel">
+    <tspan x="76">KEY</tspan>
+    <tspan x="256">VER</tspan>
+    <tspan x="316">STATE</tspan>
+    <tspan x="450">VALUE (REDACTED)</tspan>
+    <tspan x="602">UPDATED</tspan>
+    <tspan x="758">SM3</tspan>
+  </text>
+
+  <!-- Row 1: api_key.2 (active) -->
+  <text y="206" class="mono">
+    <tspan x="76" class="cyn">api_key.2</tspan>
+    <tspan class="grn"> ★</tspan>
+    <tspan x="256" class="fg">v2</tspan>
+    <tspan x="316" class="grn">● active</tspan>
+    <tspan x="450" class="mag">••••••••9999</tspan>
+    <tspan x="602" class="fg">2026-12-17 21:22:18</tspan>
+    <tspan x="758" class="dim">61acb91b2254…</tspan>
+  </text>
+
+  <!-- Row 2: api_key.1 (deprecated) -->
+  <text y="242" class="mono">
+    <tspan x="76" class="dim">└─ </tspan>
+    <tspan class="cyn2">api_key.1</tspan>
+    <tspan x="256" class="dim">v1</tspan>
+    <tspan x="316" class="yel">◐ deprecated</tspan>
+    <tspan x="450" class="yel">••••••••1111</tspan>
+    <tspan x="602" class="dim">2026-12-17 21:22:18</tspan>
+    <tspan x="758" class="dim">57a0b0765e57…</tspan>
+  </text>
+
+  <!-- Row 3: prod_db_pass.1 (active) -->
+  <text y="294" class="mono">
+    <tspan x="76" class="cyn">prod_db_pass.1</tspan>
+    <tspan class="grn"> ★</tspan>
+    <tspan x="256" class="fg">v1</tspan>
+    <tspan x="316" class="grn">● active</tspan>
+    <tspan x="450" class="mag">••••••••4242</tspan>
+    <tspan x="602" class="fg">2026-12-17 21:22:18</tspan>
+    <tspan x="758" class="dim">f27b2f2c21c8…</tspan>
+  </text>
+
+  <!-- Footer Hint -->
+  <text x="66" y="340" class="mono dim">
+    读取最新: ./nezha get &lt;key&gt; --raw  ·  读取旧版: ./nezha get &lt;key&gt;.&lt;ver&gt; --raw  ·  仅看当前: ./nezha all --active
+  </text>
+</svg>
