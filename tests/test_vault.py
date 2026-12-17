@@ -325,7 +325,9 @@ class Vault:
             capture_output=True,
             timeout=30,
         )
-        assert r.returncode == 0, f"init failed rc={r.returncode} out={r.stdout} err={r.stderr}"
+        assert r.returncode == 0, (
+            f"init failed rc={r.returncode} out={r.stdout} err={r.stderr}"
+        )
         vals = dict(line.split(b"=", 1) for line in r.stdout.strip().split(b"\n"))
         assert vals[b"vault"] == b"default"
         self.admin_id = vals[b"admin_cap_id"].decode()
@@ -476,7 +478,9 @@ def test_init_store_format_and_crypto():
         kaudit = hmac_sm3(kmaster, b"nezha-audit-v1")
         kmeta = hmac_sm3(kmaster, b"nezha-meta-v1")
         idx = text.rfind(b"meta.mac=")
-        assert hmac_sm3(kmeta, text[:idx]) == bytes.fromhex(text[idx + 9 :].strip().decode())
+        assert hmac_sm3(kmeta, text[:idx]) == bytes.fromhex(
+            text[idx + 9 :].strip().decode()
+        )
         wrapped = bytes.fromhex(kv[f"cap.{capid}.wrapped"])
         secret = AESGCM(kwrap).decrypt(
             wrapped[:12],
@@ -497,9 +501,7 @@ def test_wrong_passphrase_and_tamper():
     try:
         with open(v.pwfile, "wb") as f:
             f.write(b"wrong passphrase value\n")
-        cmd = (
-            f"exec 3<{v.pwfile}; exec {BIN} serve --store {v.store} --socket {v.sock} --passphrase-fd 3"
-        )
+        cmd = f"exec 3<{v.pwfile}; exec {BIN} serve --store {v.store} --socket {v.sock} --passphrase-fd 3"
         r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
         assert r.returncode == 2, (r.returncode, r.stdout, r.stderr)
         raw = open(v.store, "rb").read()
@@ -541,7 +543,12 @@ def test_hello_and_protocol_errors():
         assert r3["audit_seq"] > r2["audit_seq"]
         r4 = c.call(0x55, auth=v.admin())
         assert r4["status"] == E_UNSUPPORTED
-        bad = struct.pack(">IBBHIIQQ", 0xDEADBEEF, 1, OP_HELLO, 0, 0, 0, 999, int(time.time())) + b"\0" * 16
+        bad = (
+            struct.pack(
+                ">IBBHIIQQ", 0xDEADBEEF, 1, OP_HELLO, 0, 0, 0, 999, int(time.time())
+            )
+            + b"\0" * 16
+        )
         rb = c.raw(bad)
         assert rb["status"] == E_PROTO
         assert rb["request_id"] == 999
@@ -694,7 +701,9 @@ def test_secret_lifecycle_and_inspect():
         assert r["status"] == E_VERSION_CONFLICT
         r = c.call(
             OP_SECRET_PUT,
-            tlv(T_NAME, b"api_key") + tlv(T_VALUE, b"v3-secret-value-0003") + tlv_u32(T_VERSION, 2),
+            tlv(T_NAME, b"api_key")
+            + tlv(T_VALUE, b"v3-secret-value-0003")
+            + tlv_u32(T_VERSION, 2),
             auth=admin,
             flags=FLAG_CAS,
         )
@@ -713,12 +722,16 @@ def test_secret_lifecycle_and_inspect():
         assert parseInt(r["td"][T_COUNT][0]) == 1
         r = c.call(OP_SECRET_INSPECT, tlv(T_NAME, b"api_key"), auth=admin)
         assert r["status"] == E_OK
-        r = c.call(OP_SECRET_PUT, tlv(T_NAME, b"short") + tlv(T_VALUE, b"abc"), auth=admin)
+        r = c.call(
+            OP_SECRET_PUT, tlv(T_NAME, b"short") + tlv(T_VALUE, b"abc"), auth=admin
+        )
         assert r["status"] == E_OK
         assert r["td"][T_LAST4][0] == b"****"
         assert r["td"][T_DIGEST][0] == kv_digest(b"short", b"abc")
         binval = b"\x00\n=\xff\x01binary\x80value"
-        r = c.call(OP_SECRET_PUT, tlv(T_NAME, b"binary") + tlv(T_VALUE, binval), auth=admin)
+        r = c.call(
+            OP_SECRET_PUT, tlv(T_NAME, b"binary") + tlv(T_VALUE, binval), auth=admin
+        )
         assert r["status"] == E_OK
         assert r["td"][T_LAST4][0] == binval[-4:]
         assert r["td"][T_DIGEST][0] == kv_digest(b"binary", binval)
@@ -774,7 +787,11 @@ def test_state_transitions_and_zeroization():
         assert r["td"][T_STATE][0] == bytes([ST_ACTIVE])
         r = c.call(OP_SECRET_GET, tlv(T_NAME, b"db_pass"), auth=ops)
         assert r["status"] == E_OK and r["td"][T_VALUE][0] == val
-        c.call(OP_SECRET_PUT, tlv(T_NAME, b"db_pass") + tlv(T_VALUE, b"v2-secret-XYZW"), auth=admin)
+        c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"db_pass") + tlv(T_VALUE, b"v2-secret-XYZW"),
+            auth=admin,
+        )
         r = c.call(
             OP_SECRET_ACTIVATE,
             tlv(T_NAME, b"db_pass") + tlv_u32(T_VERSION, 1),
@@ -823,7 +840,11 @@ def test_state_transitions_and_zeroization():
             auth=admin,
         )
         reader = (2, b"reader", r["td"][T_CAP_ID][0], r["td"][T_CAP_SECRET][0])
-        c.call(OP_SECRET_PUT, tlv(T_NAME, b"db_pass") + tlv(T_VALUE, b"v3-value-WXYZ"), auth=admin)
+        c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"db_pass") + tlv(T_VALUE, b"v3-value-WXYZ"),
+            auth=admin,
+        )
         r = c.call(
             OP_SECRET_GET,
             tlv(T_NAME, b"db_pass") + tlv_u32(T_VERSION, 2),
@@ -851,9 +872,21 @@ def test_capabilities_scope_prefix_rotate_revoke():
     try:
         c = v.client()
         admin = v.admin()
-        c.call(OP_SECRET_PUT, tlv(T_NAME, b"prod_key") + tlv(T_VALUE, b"p1-value-aaaa"), auth=admin)
-        c.call(OP_SECRET_PUT, tlv(T_NAME, b"prod_key") + tlv(T_VALUE, b"p2-value-bbbb"), auth=admin)
-        c.call(OP_SECRET_PUT, tlv(T_NAME, b"dev_key") + tlv(T_VALUE, b"d1-value-cccc"), auth=admin)
+        c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"prod_key") + tlv(T_VALUE, b"p1-value-aaaa"),
+            auth=admin,
+        )
+        c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"prod_key") + tlv(T_VALUE, b"p2-value-bbbb"),
+            auth=admin,
+        )
+        c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"dev_key") + tlv(T_VALUE, b"d1-value-cccc"),
+            auth=admin,
+        )
         r = c.call(
             OP_CAP_ISSUE,
             tlv(T_DEV_ID, b"scoped")
@@ -929,18 +962,24 @@ def test_cap_expiry_and_input_validation():
         now = int(time.time())
         r = c.call(
             OP_CAP_ISSUE,
-            tlv(T_DEV_ID, b"temp") + tlv_u32(T_SCOPES, SCOPE_READ) + tlv_u64(T_EXPIRES, now + 1),
+            tlv(T_DEV_ID, b"temp")
+            + tlv_u32(T_SCOPES, SCOPE_READ)
+            + tlv_u64(T_EXPIRES, now + 1),
             auth=admin,
         )
         assert r["status"] == E_OK
         temp = (2, b"temp", r["td"][T_CAP_ID][0], r["td"][T_CAP_SECRET][0])
-        c.call(OP_SECRET_PUT, tlv(T_NAME, b"k1") + tlv(T_VALUE, b"value-1111"), auth=admin)
+        c.call(
+            OP_SECRET_PUT, tlv(T_NAME, b"k1") + tlv(T_VALUE, b"value-1111"), auth=admin
+        )
         r = c.call(OP_SECRET_GET, tlv(T_NAME, b"k1"), auth=temp)
         assert r["status"] == E_OK
         time.sleep(2.1)
         r = c.call(OP_SECRET_GET, tlv(T_NAME, b"k1"), auth=temp)
         assert r["status"] == E_EXPIRED
-        r = c.call(OP_SECRET_PUT, tlv(T_NAME, b"bad name!") + tlv(T_VALUE, b"x"), auth=admin)
+        r = c.call(
+            OP_SECRET_PUT, tlv(T_NAME, b"bad name!") + tlv(T_VALUE, b"x"), auth=admin
+        )
         assert r["status"] == E_INVALID_ARG
         r = c.call(OP_SECRET_PUT, tlv(T_NAME, b"k2") + tlv(T_VALUE, b""), auth=admin)
         assert r["status"] == E_INVALID_ARG
@@ -954,7 +993,9 @@ def test_cap_expiry_and_input_validation():
         assert r["status"] == E_INVALID_ARG
         r = c.call(
             OP_CAP_ISSUE,
-            tlv(T_DEV_ID, b"d") + tlv_u32(T_SCOPES, SCOPE_READ) + tlv_u64(T_EXPIRES, now - 5),
+            tlv(T_DEV_ID, b"d")
+            + tlv_u32(T_SCOPES, SCOPE_READ)
+            + tlv_u64(T_EXPIRES, now - 5),
             auth=admin,
         )
         assert r["status"] == E_INVALID_ARG
@@ -1040,7 +1081,11 @@ def test_audit_pipeline_and_tail():
         assert rec["decision"] == 1 and rec["reason"] == E_AUTH
         assert rec["op"] == OP_CAP_ISSUE
         assert rec["who"] == b"anon"
-        r = c.call(OP_SECRET_PUT, tlv(T_NAME, b"audited") + tlv(T_VALUE, b"audit-secret-9999"), auth=admin)
+        r = c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"audited") + tlv(T_VALUE, b"audit-secret-9999"),
+            auth=admin,
+        )
         assert r["status"] == E_OK
         seq = r["audit_seq"]
         recs, _ = read_audit_records(audit_path)
@@ -1078,7 +1123,11 @@ def test_audit_pipeline_and_tail():
         assert tail_records[0][T_OPCODE][0] == bytes([OP_SECRET_PUT])
         assert tail_records[0][T_DECISION][0] == b"\x00"
         assert tail_records[0][T_WHO][0].startswith(b"admin:")
-        r = c.call(OP_CAP_ISSUE, tlv(T_DEV_ID, b"dev2") + tlv_u32(T_SCOPES, SCOPE_READ), auth=admin)
+        r = c.call(
+            OP_CAP_ISSUE,
+            tlv(T_DEV_ID, b"dev2") + tlv_u32(T_SCOPES, SCOPE_READ),
+            auth=admin,
+        )
         dev2 = (2, b"dev2", r["td"][T_CAP_ID][0], r["td"][T_CAP_SECRET][0])
         r = c.call(OP_AUDIT_HEAD, auth=dev2)
         assert r["status"] == E_SCOPE
@@ -1101,7 +1150,11 @@ def test_persistence_shutdown_and_restart():
         admin = v.admin()
         val = b"persisted-secret-7777"
         c.call(OP_SECRET_PUT, tlv(T_NAME, b"persist") + tlv(T_VALUE, val), auth=admin)
-        c.call(OP_SECRET_PUT, tlv(T_NAME, b"persist") + tlv(T_VALUE, b"persisted-secret-8888"), auth=admin)
+        c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"persist") + tlv(T_VALUE, b"persisted-secret-8888"),
+            auth=admin,
+        )
         before_recs, _ = read_audit_records(v.store + ".audit")
         r = c.call(OP_SHUTDOWN, auth=admin)
         assert r["status"] == E_OK, r
@@ -1147,11 +1200,17 @@ def test_concurrent_clients():
     try:
         admin = v.admin()
         c0 = v.client()
-        c0.call(OP_SECRET_PUT, tlv(T_NAME, b"conc") + tlv(T_VALUE, b"concurrent-secret-5555"), auth=admin)
+        c0.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, b"conc") + tlv(T_VALUE, b"concurrent-secret-5555"),
+            auth=admin,
+        )
         clients = [v.client() for _ in range(16)]
         for i, c in enumerate(clients):
             r = c.call(OP_SECRET_GET, tlv(T_NAME, b"conc"), auth=v.admin())
-            assert r["status"] == E_OK and r["td"][T_VALUE][0] == b"concurrent-secret-5555"
+            assert (
+                r["status"] == E_OK and r["td"][T_VALUE][0] == b"concurrent-secret-5555"
+            )
         c = clients[0]
         frames = []
         for rid in (7001, 7002):
