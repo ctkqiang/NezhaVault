@@ -2,7 +2,7 @@
 
 > 面向逐行解析的 `key=value` 文本格式：不包含 JSON，字段长度有界且确定，文件末尾由 HMAC-SM3 密封。
 
-NezhaVault 把状态保存在名为 `store.nezha`（扩展名 `.nezha`）的逐行文本文件中。
+哪吒密库把状态保存在名为 `store.nezha`（扩展名 `.nezha`）的逐行文本文件中。
 该格式有意不使用 JSON：每条记录都是一行 `key=value`，字段有界且确定，
 整个文件末尾带有一个 HMAC-SM3 密封。相邻的审计日志为 `store.nezha.audit`。
 

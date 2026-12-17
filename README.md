@@ -1,6 +1,6 @@
-# NezhaVault
+# 哪吒密库
 
-> 自托管、零 GUI 的秘密仓库引擎：AArch64 汇编核心，直接使用原始二进制帧通信。
+> 哪吒密库（NezhaVault）：自托管、零 GUI 的秘密仓库引擎，AArch64 汇编核心，直接使用原始二进制帧通信。
 
 <p align="center">
   <a href="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml"><img src="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -11,7 +11,7 @@
   <code>AArch64 汇编</code> · <code>Darwin syscall</code> · <code>SM3</code> · <code>AES-256-GCM</code> · <code>Unix Socket</code> · <code>零 SDK</code>
 </p>
 
-NezhaVault 面向本地开发、测试、UAT 与高并发无服务器工作节点场景，作为云端托管秘密管理服务的替代方案：
+哪吒密库面向本地开发、测试、UAT 与高并发无服务器工作节点场景，作为云端托管秘密管理服务的替代方案：
 没有按请求计费的云端费用，工作节点无需保存长期 AWS 访问密钥，不使用 JSON、Rust 或任何客户端 SDK。
 Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通过原始二进制帧协议通信。
 
