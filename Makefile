@@ -199,20 +199,20 @@ help:
 	printf '\n%b◆ NezhaVault · 哪吒密库%b %bMakefile%b\n' "$$C_BLD$$C_RED" "$$C_RST" "$$C_DIM" "$$C_RST"; \
 	printf '%b────────────────────────────────────────────────────%b\n' "$$C_DIM" "$$C_RST"; \
 	printf '\n%b构建%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make'        "$$C_RST" '构建汇编核心（已安装 Go 时同时构建 nezha-admin）'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make rebuild' "$$C_RST" '清理 build/ 后完整重新构建'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make vault'  "$$C_RST" '仅构建 build/nezha-vault（AArch64 汇编核心）'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make admin'  "$$C_RST" '仅构建 build/nezha-admin（Go 命令行工具）'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make build'     "$$C_RST" '构建汇编核心与 nezha-admin（默认目标，等同直接运行 make）'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make rebuild'   "$$C_RST" '清理 build/ 后完整重新构建'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make vault'     "$$C_RST" '仅构建 build/nezha-vault（AArch64 汇编核心）'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make admin'     "$$C_RST" '仅构建 build/nezha-admin（Go 命令行工具）'; \
 	printf '\n%b测试与检查%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make demo'     "$$C_RST" '在临时目录一键演示 init/start/put/get/audit/stop'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make selftest' "$$C_RST" '运行 SM3 / HMAC-SM3 / AES-256-GCM 向量自检'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make test'     "$$C_RST" '运行自检与 16 项原始 Unix 套接字集成测试'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make lint'     "$$C_RST" '检查中文文档、脚本、Python 与 Go 格式/vet'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make check'    "$$C_RST" '依次执行 lint 与 test'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make demo'      "$$C_RST" '在临时目录一键演示 init/start/put/get/audit/stop'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make selftest'  "$$C_RST" '运行 SM3 / HMAC-SM3 / AES-256-GCM 向量自检'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make test'      "$$C_RST" '运行自检与 16 项原始 Unix 套接字集成测试'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make lint'      "$$C_RST" '检查中文文档、脚本、Python 与 Go 格式/vet'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make check'     "$$C_RST" '依次执行 lint 与 test'; \
 	printf '\n%b安装与维护%b\n' "$$C_BLD$$C_YEL" "$$C_RST"; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make install'   "$$C_RST" '安装 nezha / nezha-vault / nezha-admin 到 ~/.local/bin'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make uninstall' "$$C_RST" '从安装目录卸载已安装的二进制'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make info'      "$$C_RST" '显示当前平台与工具链配置'; \
-	printf '  %b%-14s%b %s\n' "$$C_CYN" 'make clean'     "$$C_RST" '删除 build/ 构建产物'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make install'   "$$C_RST" '安装 nezha / nezha-vault / nezha-admin 到 ~/.local/bin'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make uninstall' "$$C_RST" '从安装目录卸载已安装的二进制'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make info'      "$$C_RST" '显示当前平台与工具链配置'; \
+	printf '  %b%-16s%b %s\n' "$$C_CYN" 'make clean'     "$$C_RST" '删除 build/ 构建产物'; \
 	printf '\n%b可选参数%b  %bVERBOSE=1%b 打印完整命令 · %bNO_COLOR=1%b 关闭配色 · %bPREFIX=DIR%b 安装目录 · %bMACOS_MIN=14.0%b\n\n' \
 		"$$C_BLD" "$$C_RST" "$$C_CYN" "$$C_RST" "$$C_CYN" "$$C_RST" "$$C_CYN" "$$C_RST" "$$C_CYN" "$$C_RST"
