@@ -350,7 +350,7 @@ usage: nezha-admin [--socket PATH] [--admin-id|--cap-id ID] [--admin-key|--cap-k
 env:   NEZHA_SOCKET, NEZHA_ADMIN_ID/NEZHA_CAP_ID, NEZHA_ADMIN_KEY/NEZHA_CAP_KEY, NEZHA_DEV_ID (or auto-loaded from $NEZHA_ENV / ~/.nezha/admin.env)
 commands (flags or positional shorthand both work):
   hello
-  all [prefix] [--versions]       | 彩色 TUI 表格总览所有密钥（值已脱敏 + 时间戳）
+  all [prefix] [--active]         | 彩色 TUI 表格总览新旧全部版本（值已脱敏 + 时间戳）
   put <name> <value>              | put --name N --value V [--cas N]
   get <name>[.<ver>] [--raw]      | get --name N [--version V] [--raw]  (e.g. get testing.1)
   inspect <name>                  | inspect --name N
@@ -578,7 +578,7 @@ func main() {
 	var flags uint16
 	rawOutput := false
 	isAllCmd := false
-	showAllVersions := false
+	activeOnly := false
 	colorMode := "auto"
 	sub := flag.NewFlagSet(cmd, flag.ExitOnError)
 	var name, value, prefix, dev, capID string
@@ -588,12 +588,14 @@ func main() {
 		sub.Parse(rest)
 		op = opHello
 	case "all":
-		var forceColor, noColor bool
+		var showVersionsAlias, forceColor, noColor bool
 		sub.StringVar(&prefix, "prefix", "", "")
-		sub.BoolVar(&showAllVersions, "versions", false, "")
+		sub.BoolVar(&activeOnly, "active", false, "")
+		sub.BoolVar(&showVersionsAlias, "versions", false, "")
 		sub.BoolVar(&forceColor, "color", false, "")
 		sub.BoolVar(&noColor, "no-color", false, "")
 		sub.Parse(reorderFlags(rest, map[string]bool{
+			"active":   true,
 			"versions": true,
 			"color":    true,
 			"no-color": true,
@@ -601,6 +603,9 @@ func main() {
 		seen := visitedFlags(sub)
 		if !seen["prefix"] && len(sub.Args()) >= 1 {
 			prefix = sub.Args()[0]
+		}
+		if showVersionsAlias {
+			activeOnly = false
 		}
 		if forceColor {
 			colorMode = "always"
@@ -881,7 +886,7 @@ func main() {
 	}
 
 	if isAllCmd {
-		os.Exit(runAllTable(c, prefix, showAllVersions, colorMode))
+		os.Exit(runAllTable(c, prefix, activeOnly, colorMode))
 	}
 
 	status, tlvs, aseq, err := c.call(op, body, flags)

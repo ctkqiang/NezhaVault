@@ -70,27 +70,30 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 ./nezha put api_key "sk-live-v3" --cas 2
 ```
 
-### 2. 一键查看所有密钥（彩色脱敏表格）
+### 2. 一键查看所有密钥（彩色脱敏表格，新旧版本同屏展示）
 
-`./nezha all` 仅调用只读元数据接口，**全程不传输、不解密明文**，在终端中以彩色表格展示每个密钥的脱敏值（末四位掩码）、状态、版本、更新时间与 SM3 摘要：
+`./nezha all` 仅调用只读元数据接口，**全程不传输、不解密明文**，默认按密钥分组同屏展示**最新版本（`★`）与所有旧版本（树形缩进）**的脱敏值（末四位掩码）、状态、版本号、更新时间与 SM3 摘要：
 
 ```sh
-./nezha all                 # 彩色表格总览所有密钥（每条显示当前活跃/最新版本）
+./nezha all                 # 默认同屏展示所有密钥的新旧全部版本
 ./nezha all prod_           # 按前缀过滤
-./nezha all --versions      # 展开查看所有历史版本
+./nezha all --active        # 精简模式：每个密钥仅显示当前活跃版本
 ./nezha all --no-color      # 关闭 ANSI 配色（管道或日志场景自动关闭）
 ```
 
 输出示例：
 
 ```text
-◆ 哪吒密库 · 密钥总览 (2 项 · 值已脱敏)
-╭──────────────┬───────┬────────────┬──────────────────┬─────────────────────┬───────────────╮
-│ NAME         │ VER   │ STATE      │ VALUE (REDACTED) │ UPDATED             │ SM3           │
-├──────────────┼───────┼────────────┼──────────────────┼─────────────────────┼───────────────┤
-│ api_key      │ v2/2  │ ● active   │ ••••••••9999     │ 2026-12-17 20:45:10 │ 31fb1d128d30… │
-│ prod_db_pass │ v1    │ ● active   │ ••••••••4242     │ 2026-12-17 20:45:12 │ 8a91c4e07f12… │
-╰──────────────┴───────┴────────────┴──────────────────┴─────────────────────┴───────────────╯
+◆ 哪吒密库 · 密钥总览 (2 个密钥 · 3 个版本 · 新旧全览 · 值已脱敏)
+╭────────────────┬─────┬──────────────┬──────────────────┬─────────────────────┬───────────────╮
+│ KEY            │ VER │ STATE        │ VALUE (REDACTED) │ UPDATED             │ SM3           │
+├────────────────┼─────┼──────────────┼──────────────────┼─────────────────────┼───────────────┤
+│ api_key.2    ★ │ v2  │ ● active     │ ••••••••9999     │ 2026-12-17 21:20:09 │ 8a91c4e07f12… │
+│ └─ api_key.1   │ v1  │ ◐ deprecated │ ••••••••1111     │ 2026-12-17 21:20:05 │ 31fb1d128d30… │
+├────────────────┼─────┼──────────────┼──────────────────┼─────────────────────┼───────────────┤
+│ prod_db_pass.1★│ v1  │ ● active     │ ••••••••4242     │ 2026-12-17 21:20:12 │ f27b2f2c21c8… │
+╰────────────────┴─────┴──────────────┴──────────────────┴─────────────────────┴───────────────╯
+  读取最新: ./nezha get <key> --raw  ·  读取旧版: ./nezha get <key>.<ver> --raw  ·  仅看当前: ./nezha all --active
 ```
 
 ### 3. 读取密钥值（支持 `key.version` 指定任意版本）
@@ -114,7 +117,7 @@ export API_KEY="$(./nezha get testing --raw)"
 export LEGACY_API_KEY="$(./nezha get testing.1 --raw)"
 ```
 
-> 提示：同样支持 `./nezha deprecate testing.1`、`./nezha activate testing.2`、`./nezha revoke testing.1`、`./nezha destroy testing.1`。运行 `./nezha all --versions` 可直接查看所有 `testing.1`、`testing.2`、`testing.3` 版本列表。
+> 提示：同样支持 `./nezha deprecate testing.1`、`./nezha activate testing.2`、`./nezha revoke testing.1`、`./nezha destroy testing.1`。运行 `./nezha all` 默认即可同屏看到所有 `testing.1`、`testing.2`、`testing.3` 新旧版本。
 
 ### 4. 只查看元数据（不暴露明文）
 
@@ -161,7 +164,7 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 | 分类 | 命令 | 说明 |
 | --- | --- | --- |
 | 生命周期 | `./nezha build` / `init` / `start` / `stop` / `restart` / `status` | 构建、初始化、启停与状态查看 |
-| 秘密总览与读写 | `./nezha all [prefix] [--versions]` | 彩色 TUI 表格查看全部密钥（脱敏值 + 时间戳） |
+| 秘密总览与读写 | `./nezha all [prefix] [--active]` | 彩色 TUI 表格同屏查看新旧全部版本（脱敏值 + 时间戳） |
 | 秘密总览与读写 | `./nezha put <name> <value> [--cas N]` | 写入/轮换密钥，自动递增版本号 |
 | 秘密总览与读写 | `./nezha get <name>[.<ver>] [--raw]` | 读取活跃版本或用 `testing.1` 指定历史版本明文 |
 | 秘密总览与读写 | `./nezha list [prefix]` / `inspect <name>` | 查看纯元数据与 SM3 摘要 |

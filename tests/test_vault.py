@@ -1665,7 +1665,7 @@ def test_response_overflow_and_nezha_admin():
                 p.stdout,
                 p.stderr,
             )
-            # 验证 all 脱敏表格视图：展示名称、末四位掩码与状态，且绝不输出明文。
+            # 验证 all 默认同屏展示新旧所有版本（脱敏末四位 + 已销毁 <erased>），且绝不输出明文。
             p = subprocess.run(
                 base + ["all", "--no-color"],
                 env=env,
@@ -1673,19 +1673,18 @@ def test_response_overflow_and_nezha_admin():
                 timeout=5,
             )
             assert p.returncode == 0, p.stderr
-            assert b"cli_k" in p.stdout
-            assert "••••••••data".encode("utf-8") in p.stdout, p.stdout
+            assert b"cli_k.2" in p.stdout and b"cli_k.1" in p.stdout, p.stdout
+            assert "••••••••data".encode("utf-8") in p.stdout and b"<erased>" in p.stdout, p.stdout
             assert b"v2_data" not in p.stdout, p.stdout
             p = subprocess.run(
-                base + ["all", "--versions", "--color"],
+                base + ["all", "--active", "--color"],
                 env=env,
                 capture_output=True,
                 timeout=5,
             )
             assert p.returncode == 0, p.stderr
-            assert b"\x1b[" in p.stdout and b"<erased>" in p.stdout
-            assert b"cli_k.1" in p.stdout and b"cli_k.2" in p.stdout
-            assert b"v2_data" not in p.stdout
+            assert b"\x1b[" in p.stdout and b"cli_k.2" in p.stdout
+            assert b"cli_k.1" not in p.stdout and b"v2_data" not in p.stdout
             # 验证 key.version 语法（testing.1 / testing.2 / testing.3）。
             for idx, val in ((1, "old_val"), (2, "mid_val"), (3, "new_val")):
                 p = subprocess.run(

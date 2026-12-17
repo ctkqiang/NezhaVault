@@ -412,13 +412,24 @@ type secretVersionMeta struct {
 }
 
 type tableRow struct {
-	name     string
-	ver      string
-	state    byte
-	stateTxt string
-	redacted string
-	updated  string
-	sm3Short string
+	groupBreak bool
+	prefixTree string
+	keyText    string
+	isActive   bool
+	ver        string
+	state      byte
+	stateTxt   string
+	redacted   string
+	updated    string
+	sm3Short   string
+}
+
+func (r tableRow) keyPlain() string {
+	s := r.prefixTree + r.keyText
+	if r.isActive {
+		s += " ★"
+	}
+	return s
 }
 
 func padRight(s string, width int) string {
@@ -464,8 +475,9 @@ func stateBadge(p palette, st byte) (plain string, styled string) {
 }
 
 // 执行 `all` 命令：通过只读元数据接口（SECRET_LIST + SECRET_INSPECT）拉取全部密钥，
-// 以彩色终端表格展示脱敏值（末四位掩码）、状态、版本号、更新时间与 SM3 摘要，全程不读取明文。
-func runAllTable(c *client, prefix string, showVersions bool, colorMode string) int {
+// 默认按密钥分组同时展示新旧所有版本（最新在上、旧版树形缩进），以彩色终端表格展示脱敏值、
+// 状态、版本号、更新时间与 SM3 摘要，全程不读取明文；传入 activeOnly 时每个密钥仅显示一行。
+func runAllTable(c *client, prefix string, activeOnly bool, colorMode string) int {
 	p := makePalette(useColor(colorMode))
 
 	var listBody []byte
@@ -520,7 +532,8 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 	sort.Slice(items, func(i, j int) bool { return items[i].name < items[j].name })
 
 	var rows []tableRow
-	for _, it := range items {
+	totalVersions := 0
+	for itemIdx, it := range items {
 		ist, itlvs, iaseq, ierr := c.call(opSecretInspect, tlv(tagName, []byte(it.name)), 0)
 		if ierr != nil {
 			fmt.Fprintln(os.Stderr, "rpc:", ierr)
@@ -559,7 +572,7 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 			versions = append(versions, vm)
 		}
 
-		addRow := func(name string, vm secretVersionMeta, verLabel string) {
+		addRow := func(groupBreak bool, treePrefix, keyText string, vm secretVersionMeta, verLabel string) {
 			plainSt, _ := stateBadge(p, vm.state)
 			sm3Hex := hex.EncodeToString(vm.digest)
 			if len(sm3Hex) > 12 {
@@ -570,60 +583,80 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 				ts = vm.created
 			}
 			rows = append(rows, tableRow{
-				name:     name,
-				ver:      verLabel,
-				state:    vm.state,
-				stateTxt: plainSt,
-				redacted: formatRedactedLast4(vm.state, vm.last4),
-				updated:  formatUnixTime(ts),
-				sm3Short: sm3Hex,
+				groupBreak: groupBreak,
+				prefixTree: treePrefix,
+				keyText:    keyText,
+				isActive:   vm.state == 1,
+				ver:        verLabel,
+				state:      vm.state,
+				stateTxt:   plainSt,
+				redacted:   formatRedactedLast4(vm.state, vm.last4),
+				updated:    formatUnixTime(ts),
+				sm3Short:   sm3Hex,
 			})
 		}
 
 		if len(versions) == 0 {
 			plainSt, _ := stateBadge(p, it.state)
 			rows = append(rows, tableRow{
-				name:     it.name,
-				ver:      "-",
-				state:    it.state,
-				stateTxt: plainSt,
-				redacted: "••••••••",
-				updated:  formatUnixTime(it.changed),
-				sm3Short: "-",
+				groupBreak: itemIdx > 0,
+				keyText:    it.name,
+				isActive:   it.state == 1,
+				ver:        "-",
+				state:      it.state,
+				stateTxt:   plainSt,
+				redacted:   "••••••••",
+				updated:    formatUnixTime(it.changed),
+				sm3Short:   "-",
 			})
 			continue
 		}
 
-		if showVersions {
-			for _, vm := range versions {
-				dispName := fmt.Sprintf("%s.%d", it.name, vm.version)
-				addRow(dispName, vm, fmt.Sprintf("v%d", vm.version))
+		totalVersions += len(versions)
+		if activeOnly {
+			chosen := versions[len(versions)-1]
+			if it.activeVer > 0 {
+				for _, vm := range versions {
+					if vm.version == it.activeVer {
+						chosen = vm
+						break
+					}
+				}
 			}
+			verLabel := fmt.Sprintf("v%d", chosen.version)
+			if it.vcount > 1 {
+				verLabel = fmt.Sprintf("v%d/%d", chosen.version, it.vcount)
+			}
+			addRow(false, "", fmt.Sprintf("%s.%d", it.name, chosen.version), chosen, verLabel)
 			continue
 		}
 
-		chosen := versions[len(versions)-1]
-		if it.activeVer > 0 {
-			for _, vm := range versions {
-				if vm.version == it.activeVer {
-					chosen = vm
-					break
+		// 默认展示全部新旧版本：按版本号从新到旧排列，首行突出显示，旧版用树形前缀缩进。
+		sort.Slice(versions, func(i, j int) bool { return versions[i].version > versions[j].version })
+		for idx, vm := range versions {
+			tree := ""
+			if idx > 0 {
+				if idx == len(versions)-1 {
+					tree = "└─ "
+				} else {
+					tree = "├─ "
 				}
 			}
+			addRow(idx == 0 && itemIdx > 0, tree, fmt.Sprintf("%s.%d", it.name, vm.version), vm, fmt.Sprintf("v%d", vm.version))
 		}
-		verLabel := fmt.Sprintf("v%d", chosen.version)
-		if it.vcount > 1 {
-			verLabel = fmt.Sprintf("v%d/%d", chosen.version, it.vcount)
-		}
-		addRow(it.name, chosen, verLabel)
 	}
 
 	titleScope := ""
 	if prefix != "" {
 		titleScope = fmt.Sprintf(" · prefix=%s", prefix)
 	}
-	fmt.Printf("\n%s◆ 哪吒密库 · 密钥总览%s %s(%d 项%s · 值已脱敏)%s\n",
-		p.bld+p.red, p.rst, p.dim, len(items), titleScope, p.rst)
+	if activeOnly {
+		fmt.Printf("\n%s◆ 哪吒密库 · 密钥总览%s %s(%d 个密钥 · 仅当前版本%s · 值已脱敏)%s\n",
+			p.bld+p.red, p.rst, p.dim, len(items), titleScope, p.rst)
+	} else {
+		fmt.Printf("\n%s◆ 哪吒密库 · 密钥总览%s %s(%d 个密钥 · %d 个版本%s · 新旧全览 · 值已脱敏)%s\n",
+			p.bld+p.red, p.rst, p.dim, len(items), totalVersions, titleScope, p.rst)
+	}
 
 	if len(rows) == 0 {
 		fmt.Printf("%s────────────────────────────────────────────────────%s\n", p.dim, p.rst)
@@ -631,13 +664,13 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 		return 0
 	}
 
-	headers := []string{"NAME", "VER", "STATE", "VALUE (REDACTED)", "UPDATED", "SM3"}
+	headers := []string{"KEY", "VER", "STATE", "VALUE (REDACTED)", "UPDATED", "SM3"}
 	widths := make([]int, len(headers))
 	for i, h := range headers {
 		widths[i] = utf8.RuneCountInString(h)
 	}
 	for _, r := range rows {
-		vals := []string{r.name, r.ver, r.stateTxt, r.redacted, r.updated, r.sm3Short}
+		vals := []string{r.keyPlain(), r.ver, r.stateTxt, r.redacted, r.updated, r.sm3Short}
 		for i, v := range vals {
 			if n := utf8.RuneCountInString(v); n > widths[i] {
 				widths[i] = n
@@ -658,29 +691,60 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 	fmt.Printf("%s%s%s\n", p.dim, renderBorder("├", "┼", "┤", widths), p.rst)
 
 	for _, r := range rows {
+		if r.groupBreak {
+			fmt.Printf("%s%s%s\n", p.dim, renderBorder("├", "┼", "┤", widths), p.rst)
+		}
 		_, styledState := stateBadge(p, r.state)
 		statePad := strings.Repeat(" ", widths[2]-utf8.RuneCountInString(r.stateTxt))
 
-		nameColor := p.cyn + p.bld
-		if r.state == 3 || r.state == 4 {
-			nameColor = p.dim
+		keyColor := p.cyn
+		if r.isActive {
+			keyColor = p.cyn + p.bld
+		} else if r.state == 3 || r.state == 4 {
+			keyColor = p.dim
 		}
+		var styledKey strings.Builder
+		if r.prefixTree != "" {
+			styledKey.WriteString(p.dim)
+			styledKey.WriteString(r.prefixTree)
+			styledKey.WriteString(p.rst)
+		}
+		styledKey.WriteString(keyColor)
+		styledKey.WriteString(r.keyText)
+		styledKey.WriteString(p.rst)
+		if r.isActive {
+			styledKey.WriteString(" ")
+			styledKey.WriteString(p.grn + p.bld + "★" + p.rst)
+		}
+		keyPad := strings.Repeat(" ", widths[0]-utf8.RuneCountInString(r.keyPlain()))
+
 		valColor := p.mag
-		if r.redacted == "<erased>" {
+		tsColor := p.wht
+		verColor := p.wht
+		if r.isActive {
+			valColor = p.mag + p.bld
+			verColor = p.wht + p.bld
+		} else if r.state == 2 {
+			valColor = p.yel
+			tsColor = p.dim
+			verColor = p.dim
+		} else if r.redacted == "<erased>" {
 			valColor = p.dim
+			tsColor = p.dim
+			verColor = p.dim
 		}
 
-		fmt.Printf("%s│%s %s%s%s %s│%s %s%s%s %s│%s %s%s %s│%s %s%s%s %s│%s %s%s%s %s│%s %s%s%s %s│%s\n",
+		fmt.Printf("%s│%s %s%s %s│%s %s%s%s %s│%s %s%s %s│%s %s%s%s %s│%s %s%s%s %s│%s %s%s%s %s│%s\n",
 			p.dim, p.rst,
-			nameColor, padRight(r.name, widths[0]), p.rst,
+			styledKey.String(), keyPad,
 			p.dim, p.rst,
-			p.wht, padRight(r.ver, widths[1]), p.rst,
+			verColor, padRight(r.ver, widths[1]), p.rst,
 			p.dim, p.rst,
 			styledState, statePad,
 			p.dim, p.rst,
 			valColor, padRight(r.redacted, widths[3]), p.rst,
 			p.dim, p.rst,
-			p.wht, padRight(r.updated, widths[4]), p.rst,
+			tsColor, padRight(r.updated, widths[4]), p.rst,
 			p.dim, p.rst,
 			p.dim, padRight(r.sm3Short, widths[5]), p.rst,
 			p.dim, p.rst,
@@ -688,7 +752,7 @@ func runAllTable(c *client, prefix string, showVersions bool, colorMode string) 
 	}
 
 	fmt.Printf("%s%s%s\n", p.dim, renderBorder("╰", "┴", "╯", widths), p.rst)
-	fmt.Printf("%s  读取明文: ./nezha get <key> --raw 或 ./nezha get <key>.<ver> --raw  ·  展开全部版本: ./nezha all --versions%s\n\n", p.dim, p.rst)
+	fmt.Printf("%s  读取最新: ./nezha get <key> --raw  ·  读取旧版: ./nezha get <key>.<ver> --raw  ·  仅看当前: ./nezha all --active%s\n\n", p.dim, p.rst)
 	return 0
 }
 

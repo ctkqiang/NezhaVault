@@ -38,7 +38,7 @@ usage() {
   test                          运行密码学自检、集成测试与文档检查
 
 秘密管理（支持位置简写或 --flag）:
-  all [prefix] [--versions]     彩色表格总览所有密钥（值已脱敏 + 时间戳）
+  all [prefix] [--active]       彩色表格总览新旧所有版本（值已脱敏 + 时间戳）
   put <name> <value>            写入秘密（自动生成新版本）
   get <name>[.<ver>] [--raw]    读取秘密（默认活跃版本；可用 testing.1 指定版本）
   list [prefix]                 列出秘密元数据（不含明文）
