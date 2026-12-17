@@ -178,6 +178,22 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 
 ---
 
+## 多语言零依赖接入示例（`demo/`）
+
+无需任何 SDK 或第三方依赖包，团队内不同技术栈的开发者可直接拷贝 [`demo/`](demo/README.md) 中的单文件标准库客户端，同时支持 `testing`（最新活跃值）与 `testing.1` / `testing.2`（指定历史版本）：
+
+| 语言 | 文件 | 运行示例 |
+| --- | --- | --- |
+| Dart / Flutter | [`demo/dart/get_secret.dart`](demo/dart/get_secret.dart) | `dart run demo/dart/get_secret.dart testing.1` |
+| JavaScript (Node.js) | [`demo/js/get_secret.mjs`](demo/js/get_secret.mjs) | `node demo/js/get_secret.mjs testing.1` |
+| Ruby | [`demo/ruby/get_secret.rb`](demo/ruby/get_secret.rb) | `ruby demo/ruby/get_secret.rb testing.1` |
+| Go | [`demo/go/main.go`](demo/go/main.go) | `go run ./demo/go testing.1` |
+| Rust | [`demo/rust/src/main.rs`](demo/rust/src/main.rs) | `cargo run --manifest-path demo/rust/Cargo.toml -- testing.1` |
+
+运行 `sh demo/run_all.sh` 可在临时隔离密库中一键实测所有已安装语言的 Demo（详见 [`demo/README.md`](demo/README.md)）。
+
+---
+
 ## 构建与常用命令
 
 ```sh
@@ -328,6 +344,7 @@ src/sys/               util.s、data.s、globals.s
 tests/test_vault.py    原始套接字集成测试与离线存储/审计检查
 tests/check_docs.py    中文文档存在性与相对链接检查
 tools/nezha-admin/     可选 Go 原始帧调用工具（非核心，不提供 SDK）
+demo/                  多语言零依赖原始帧接入示例（Dart / JS / Ruby / Go / Rust）
 .github/workflows/     GitHub Actions 持续集成配置
 .gitlab-ci.yml         GitLab CI 配置
 docs/                  架构、协议、状态机、密钥、审计与存储格式文档
