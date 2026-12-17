@@ -1,5 +1,6 @@
 // AES-256 与 AES-256-GCM 汇编实现模块。
 // 模块包含密钥扩展、ARMv8 AES 指令轮函数、GF(2^128) 乘法、GHASH 以及带 AAD 的认证加解密接口。
+
 .include "nezha.inc"
 
 .section __TEXT,__text
@@ -25,9 +26,10 @@
     orr w0, w4, w3
 .endm
 
-.globl _aes256_expand
 // 把 32 字节 AES-256 密钥扩展为 15 个 16 字节轮密钥，共 60 个 32 位字。
 // 每 8 个字执行 RotWord+SubWord+Rcon，其余第 4 个字位置只执行 SubWord，结果按大端字节布局写入轮密钥缓冲区。
+.globl _aes256_expand
+.p2align 2
 _aes256_expand:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
@@ -41,6 +43,7 @@ _aes256_expand:
     adrp x22, _aes_sbox@PAGE
     add x22, x22, _aes_sbox@PAGEOFF
     mov x21, #8
+
 .Lak_loop:
     sub x2, x21, #1
     ldr w0, [x20, x2, lsl #2]
@@ -57,11 +60,13 @@ _aes256_expand:
     lsl w4, w4, #24
     eor w0, w0, w4
     b .Lak_done
+
 .Lak_check4:
     cmp x2, #4
     b.ne .Lak_done
     mov x1, x22
     SUBWORD
+
 .Lak_done:
     sub x2, x21, #8
     ldr w5, [x20, x2, lsl #2]
@@ -77,9 +82,10 @@ _aes256_expand:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _aes256_encrypt_rk
 // 使用已扩展轮密钥加密单个 16 字节分组。
 // 为适配 ARM AESE 指令的密钥相加语义，首轮先异或轮密钥 0，再按零密钥轮与轮密钥 1..13 迭代 AESMC，最后使用轮密钥 13 并补异或轮密钥 14。
+.globl _aes256_encrypt_rk
+.p2align 2
 _aes256_encrypt_rk:
     ldr q0, [x1]
     ldr q1, [x0]
@@ -88,6 +94,7 @@ _aes256_encrypt_rk:
     aese.16b v0, v2
     aesmc.16b v0, v0
     mov x3, #1
+
 .Ler_loop:
     ldr q1, [x0, x3, lsl #4]
     aese.16b v0, v1
@@ -102,9 +109,10 @@ _aes256_encrypt_rk:
     str q0, [x2]
     ret
 
-.globl _aes256_encrypt_block
 // 便捷接口：在栈上扩展 32 字节密钥并加密单个分组。
 // 函数结束时清零 256 字节轮密钥缓冲区，避免密钥扩展结果留在栈上。
+.globl _aes256_encrypt_block
+.p2align 2
 _aes256_encrypt_block:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -127,9 +135,10 @@ _aes256_encrypt_block:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _gf_mul
 // 实现 GCM 使用的 GF(2^128) 乘法，采用 128 次按位移位与条件约减。
 // 输入为 X 与 H 的高低 64 位字段，输出乘积 Z，用于 GHASH 的每个块混合。
+.globl _gf_mul
+.p2align 2
 _gf_mul:
     mov x4, #0
     mov x5, #0
@@ -138,11 +147,13 @@ _gf_mul:
     mov w8, #128
     movz x9, #0
     movk x9, #0xe100, lsl #48
+
 .Lgm_loop:
     lsr x10, x0, #63
     cbz x10, .Lgm_noxor
     eor x4, x4, x6
     eor x5, x5, x7
+
 .Lgm_noxor:
     lsl x0, x0, #1
     lsr x10, x1, #63
@@ -156,6 +167,7 @@ _gf_mul:
     mov x6, x11
     cbz x10, .Lgm_nored
     eor x6, x6, x9
+
 .Lgm_nored:
     subs w8, w8, #1
     b.ne .Lgm_loop
@@ -163,9 +175,10 @@ _gf_mul:
     mov x1, x5
     ret
 
-.globl _ghash_update
 // 对一段数据执行 GHASH 更新：按 16 字节分块，不足一块时以零补齐。
 // 每块先与当前 Y 异或，再与哈希子密钥 H 做 GF(2^128) 乘法并写回 Y。
+.globl _ghash_update
+.p2align 2
 _ghash_update:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -178,6 +191,7 @@ _ghash_update:
     mov x21, x2
     mov x22, x3
     mov x23, x4
+
 .Lgh_loop:
     cbz x23, .Lgh_done
     mov x24, #16
@@ -216,6 +230,7 @@ _ghash_update:
     mov x1, x26
     bl _be64_store
     b .Lgh_loop
+
 .Lgh_done:
     add sp, sp, #32
     ldp x25, x26, [sp, #48]
@@ -225,9 +240,10 @@ _ghash_update:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _aes_gcm_encrypt_key
 // AES-256-GCM 加密接口：接收原始密钥、12 字节随机数、AAD、明文，输出密文和 16 字节标签。
 // 先计算 H=E(0) 与 J0，使用从计数器 2 开始的 CTR 模式加密明文，随后对 AAD、密文与长度块计算 GHASH 并与 E(J0) 异或生成标签。
+.globl _aes_gcm_encrypt_key
+.p2align 2
 _aes_gcm_encrypt_key:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-80]!
@@ -259,6 +275,7 @@ _aes_gcm_encrypt_key:
     bl _be32_store
     mov x26, #2
     mov x27, #0
+
 // CTR 加密循环：构造计数器块并加密生成密钥流，逐字节异或明文写入密文缓冲区。
 // 计数器递增基于 J0 低 32 位，支持任意长度明文的分块加密。
 .Lgce_ctr:
@@ -280,6 +297,7 @@ _aes_gcm_encrypt_key:
     cmp x2, x28
     csel x28, x2, x28, lo
     mov x3, #0
+
 .Lgce_xor:
     cmp x3, x28
     b.hs .Lgce_next
@@ -294,10 +312,12 @@ _aes_gcm_encrypt_key:
     strb w4, [x0]
     add x3, x3, #1
     b .Lgce_xor
+
 .Lgce_next:
     add x27, x27, x28
     add x26, x26, #1
     b .Lgce_ctr
+
 // 构造 GHASH 输入：依次吸收 AAD、密文以及包含两者比特长度的块。
 // 最终把 AES(J0) 与 GHASH 结果异或并写入调用者标签缓冲区。
 .Lgce_ghash:
@@ -337,6 +357,7 @@ _aes_gcm_encrypt_key:
     add x2, sp, #304
     bl _aes256_encrypt_rk
     mov x3, #0
+
 .Lgce_tag:
     add x0, sp, #304
     ldrb w4, [x0, x3]
@@ -348,6 +369,7 @@ _aes_gcm_encrypt_key:
     cmp x3, #16
     b.lo .Lgce_tag
     mov x26, #0
+
 .Lgce_cleanup:
     mov x0, sp
     mov x1, #384
@@ -362,9 +384,10 @@ _aes_gcm_encrypt_key:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _aes_gcm_decrypt_key
 // AES-256-GCM 解密接口：接收密文与标签，验证通过后才写出明文。
 // 验证阶段先对 AAD 和密文计算 GHASH，生成期望标签并与输入标签常量时间比较；失败直接返回 -1 且不写明文。
+.globl _aes_gcm_decrypt_key
+.p2align 2
 _aes_gcm_decrypt_key:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-80]!
@@ -430,6 +453,7 @@ _aes_gcm_decrypt_key:
     add x2, sp, #304
     bl _aes256_encrypt_rk
     mov x3, #0
+
 // 计算期望标签并与调用者提供的标签比较。
 // 只有标签完全匹配时才进入 CTR 解密阶段，否则直接失败并清零临时状态。
 .Lgcd_tag:
@@ -449,6 +473,7 @@ _aes_gcm_decrypt_key:
     cbz x0, .Lgcd_fail
     mov x26, #2
     mov x27, #0
+
 // 标签验证通过后执行 CTR 流解密，把密文字节还原为明文。
 // 函数结束前清零整个栈上临时区域，防止密钥流与明文残留。
 .Lgcd_ctr:
@@ -470,6 +495,7 @@ _aes_gcm_decrypt_key:
     cmp x2, x28
     csel x28, x2, x28, lo
     mov x3, #0
+
 .Lgcd_xor:
     cmp x3, x28
     b.hs .Lgcd_next
@@ -484,15 +510,19 @@ _aes_gcm_decrypt_key:
     strb w4, [x0]
     add x3, x3, #1
     b .Lgcd_xor
+
 .Lgcd_next:
     add x27, x27, x28
     add x26, x26, #1
     b .Lgcd_ctr
+
 .Lgcd_ok:
     mov x26, #0
     b .Lgcd_cleanup
+
 .Lgcd_fail:
     mov x26, #-1
+
 .Lgcd_cleanup:
     mov x0, sp
     mov x1, #384
@@ -508,6 +538,7 @@ _aes_gcm_decrypt_key:
     ret
 
 .section __TEXT,__const
+
 .align 4
 _aes_sbox:
     .byte 0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76

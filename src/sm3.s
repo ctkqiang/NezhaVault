@@ -1,12 +1,14 @@
 // SM3 哈希、HMAC-SM3、PBKDF2-HMAC-SM3、键值摘要与随机数模块。
 // 该模块完全使用 AArch64 汇编实现标准密码算法，为鉴权、密钥派生、存储摘要和审计链提供基础原语。
+
 .include "nezha.inc"
 
 .section __TEXT,__text
 
-.globl _sm3_init
 // 初始化 SM3 上下文：写入标准初始向量，清零累计字节数与缓冲区长度。
 // 上下文布局由 nezha.inc 中的 SM3_H、SM3_TOTAL、SM3_BUF 与 SM3_BUFLEN 常量定义。
+.globl _sm3_init
+.p2align 2
 _sm3_init:
     adrp x1, _sm3_iv@PAGE
     add x1, x1, _sm3_iv@PAGEOFF
@@ -22,9 +24,10 @@ _sm3_init:
     str wzr, [x0, #104]
     ret
 
-.globl _sm3_block
 // 执行单块 64 字节压缩：先把消息字装入栈上 W 数组，再扩展至 68 个字。
 // 随后执行 64 轮消息扩展与状态混合，最后把压缩结果异或回上下文中的 8 个状态字。
+.globl _sm3_block
+.p2align 2
 _sm3_block:
     sub sp, sp, #384
     stp x19, x20, [sp, #288]
@@ -35,6 +38,7 @@ _sm3_block:
     mov x19, x0
     mov x20, x1
     mov x2, #0
+
 // 将当前 64 字节块按大端顺序装入 W[0..15]。
 // 每个 32 位字通过字节反转指令从字节序列还原为整数。
 .Lblk_load:
@@ -47,6 +51,7 @@ _sm3_block:
 
     add x2, sp, #64
     mov w3, #16
+
 // 根据 SM3 规范扩展生成 W[16..67]。
 // 使用 P1 置换、旋转和异或组合，为后续 64 轮压缩准备消息字。
 .Lblk_exp:
@@ -82,6 +87,7 @@ _sm3_block:
     mov x20, #0
     mov x2, sp
     add x3, sp, #16
+
 // 执行 64 轮压缩主循环。
 // 每轮计算 SS1、SS2、布尔函数 FF/GG、TT1/TT2，并依次更新八个状态字。
 .Lblk_round:
@@ -100,22 +106,26 @@ _sm3_block:
     eor w7, w21, w22
     eor w7, w7, w23
     b .Lblk_ffd
+
 .Lblk_ff2:
     and w7, w21, w22
     and w0, w21, w23
     orr w7, w7, w0
     and w0, w22, w23
     orr w7, w7, w0
+
 .Lblk_ffd:
     cmp x20, #16
     b.hs .Lblk_gg2
     eor w8, w25, w26
     eor w8, w8, w27
     b .Lblk_ggd
+
 .Lblk_gg2:
     and w8, w25, w26
     bic w0, w27, w25
     orr w8, w8, w0
+
 .Lblk_ggd:
     ldr w10, [x2]
     ldr w11, [x3]
@@ -179,9 +189,10 @@ _sm3_block:
     add sp, sp, #384
     ret
 
-.globl _sm3_update
 // 流式更新 SM3 上下文：累计总字节数并把输入数据填入缓冲区。
 // 缓冲区满 64 字节时立即调用压缩函数；大块输入直接按 64 字节循环压缩。
+.globl _sm3_update
+.p2align 2
 _sm3_update:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
@@ -207,6 +218,7 @@ _sm3_update:
     add w22, w22, w21
     str w22, [x19, #104]
     b .Lup_ret
+
 .Lup_fillblk:
     add x0, x19, #40
     add x0, x0, x22
@@ -220,6 +232,7 @@ _sm3_update:
     bl _sm3_block
     mov w22, #0
     str wzr, [x19, #104]
+
 .Lup_blocks:
     cmp x21, #64
     b.lo .Lup_tail
@@ -229,6 +242,7 @@ _sm3_update:
     add x20, x20, #64
     sub x21, x21, #64
     b .Lup_blocks
+
 .Lup_tail:
     cbz x21, .Lup_store
     add x0, x19, #40
@@ -236,8 +250,10 @@ _sm3_update:
     mov x2, x21
     bl _memcpy
     mov w22, w21
+
 .Lup_store:
     str w22, [x19, #104]
+
 .Lup_ret:
     ldr x23, [sp, #32]
     ldp x21, x22, [sp, #16]
@@ -245,9 +261,10 @@ _sm3_update:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _sm3_final
 // 完成 SM3 摘要：追加 0x80 与零填充，写入 64 位大端比特长度并压缩最后一块。
 // 最后按大端输出 8 个状态字到 32 字节结果缓冲区，并安全清零整个上下文。
+.globl _sm3_final
+.p2align 2
 _sm3_final:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -273,6 +290,7 @@ _sm3_final:
     add x1, x20, #40
     bl _sm3_block
     mov w22, #0
+
 .Lfin_pad:
     add x0, x20, #40
     add x0, x0, x22
@@ -287,6 +305,7 @@ _sm3_final:
     add x1, x20, #40
     bl _sm3_block
     mov x2, #0
+
 .Lfin_out:
     ldr w3, [x20, x2, lsl #2]
     rev w3, w3
@@ -302,9 +321,10 @@ _sm3_final:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _sm3_hash
 // 一次性 SM3 摘要辅助函数。
 // 在栈上分配上下文并依次执行 init、update、final，最后返回 32 字节摘要。
+.globl _sm3_hash
+.p2align 2
 _sm3_hash:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -328,9 +348,10 @@ _sm3_hash:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _sm3_kv_digest
 // 计算 NezhaVault 约定的键值摘要 SM3(hex(key) || ":" || hex(value))。
 // 函数分块把键和值的十六进制小写表示输入哈希，避免在栈上构造完整的长字符串。
+.globl _sm3_kv_digest
+.p2align 2
 _sm3_kv_digest:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -347,6 +368,7 @@ _sm3_kv_digest:
     bl _sm3_init
     mov x24, x20
     mov x25, x21
+
 // 逐块把键名称字节编码为小写十六进制并送入 SM3 上下文。
 // 每次最多处理 64 字节键数据，循环结束后写入分隔冒号。
 .Lkv_key_loop:
@@ -365,6 +387,7 @@ _sm3_kv_digest:
     add x24, x24, x26
     sub x25, x25, x26
     b .Lkv_key_loop
+
 .Lkv_colon:
     mov w0, #':'
     strb w0, [sp, #128]
@@ -374,6 +397,7 @@ _sm3_kv_digest:
     bl _sm3_update
     mov x24, x22
     mov x25, x23
+
 // 逐块把秘密值字节编码为小写十六进制并送入 SM3 上下文。
 // 全部值数据处理完毕后调用 final 输出 32 字节摘要并清零临时十六进制缓冲。
 .Lkv_val_loop:
@@ -392,6 +416,7 @@ _sm3_kv_digest:
     add x24, x24, x26
     sub x25, x25, x26
     b .Lkv_val_loop
+
 .Lkv_fin:
     mov x0, sp
     mov x1, x19
@@ -407,9 +432,10 @@ _sm3_kv_digest:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _hmac_init
 // 初始化 HMAC-SM3：若密钥长度超过 64 字节则先做 SM3 压缩，否则零填充到块长。
 // 生成 ipad 与 opad 两个填充块，初始化内部哈希上下文并把 opad 保存到上下文偏移 128 处。
+.globl _hmac_init
+.p2align 2
 _hmac_init:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-48]!
@@ -428,13 +454,16 @@ _hmac_init:
     mov x2, x21
     bl _memcpy
     b .Lhi_pads
+
 .Lhi_hashkey:
     mov x0, sp
     mov x1, x20
     mov x2, x21
     bl _sm3_hash
+
 .Lhi_pads:
     mov x2, #0
+
 .Lhi_padloop:
     ldrb w3, [sp, x2]
     mov w4, #0x36
@@ -448,6 +477,7 @@ _hmac_init:
     cmp x2, #64
     b.lo .Lhi_padloop
     mov x2, #0
+
 .Lhi_oploop:
     add x5, sp, #64
     ldrb w3, [x5, x2]
@@ -471,15 +501,17 @@ _hmac_init:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _hmac_update
 // HMAC 更新接口直接跳转到内部 SM3 上下文的 update 实现。
 // 由于内部上下文位于结构体起始偏移 0，调用者只需传入 HMAC 上下文指针即可。
+.globl _hmac_update
+.p2align 2
 _hmac_update:
     b _sm3_update
 
-.globl _hmac_final
 // 完成 HMAC-SM3：先输出内部摘要，再用 opad 构造外部哈希得到最终 32 字节 MAC。
 // 结束时清零内部摘要缓冲区和整个 HMAC 上下文，避免密钥材料残留。
+.globl _hmac_final
+.p2align 2
 _hmac_final:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-32]!
@@ -513,9 +545,10 @@ _hmac_final:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _hmac_hash
 // 一次性计算 HMAC-SM3。
 // 在栈上分配 HMAC 上下文并依次执行 init、update、final，适用于连续内存输入。
+.globl _hmac_hash
+.p2align 2
 _hmac_hash:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-64]!
@@ -545,9 +578,10 @@ _hmac_hash:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _hmac_verify
 // 在栈上重新计算 HMAC 并使用常量时间比较函数校验调用者提供的 MAC。
 // 无论匹配与否都会清零临时 MAC 缓冲区，防止密钥相关数据泄漏。
+.globl _hmac_verify
+.p2align 2
 _hmac_verify:
     stp x29, x30, [sp, #-16]!
     sub sp, sp, #80
@@ -581,9 +615,10 @@ _hmac_verify:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _pbkdf2_sm3
 // 基于 HMAC-SM3 的 PBKDF2 密钥派生，输出 32 字节单块结果。
 // 预先压缩 ipad 与 opad 模板块，每轮迭代只复制上下文并执行内部和外部摘要，显著降低迭代开销。
+.globl _pbkdf2_sm3
+.p2align 2
 _pbkdf2_sm3:
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-80]!
@@ -609,16 +644,19 @@ _pbkdf2_sm3:
     mov x2, x20
     bl _memcpy
     b .Lpb_mkbase
+
 .Lpb_hashkey:
     mov x0, sp
     mov x1, x19
     mov x2, x20
     bl _sm3_hash
+
 // 构造内部与外部基础上下文：分别压缩 ipad 与 opad 所在的完整块。
 // 后续每轮只需复制这 128 字节基础上下文即可追加派生数据。
 .Lpb_mkbase:
 
     mov x2, #0
+
 .Lpb_ipad:
     ldrb w3, [sp, x2]
     mov w5, #0x36
@@ -635,6 +673,7 @@ _pbkdf2_sm3:
     mov x2, #64
     bl _sm3_update
     mov x2, #0
+
 .Lpb_opad:
     ldrb w3, [sp, x2]
     mov w5, #0x5c
@@ -693,6 +732,7 @@ _pbkdf2_sm3:
     mov x25, #1
     cmp x25, x23
     b.hs .Lpb_out
+
 // 迭代执行 PBKDF2 的 U_i = HMAC(P, U_{i-1})，并累加到 T 缓冲区。
 // 内部与外部上下文分别基于预计算模板，每轮完成后把 U 与 T 逐字节异或。
 .Lpb_loop:
@@ -733,6 +773,7 @@ _pbkdf2_sm3:
     add x25, x25, #1
     cmp x25, x23
     b.lo .Lpb_loop
+
 // 将最终派生的 32 字节结果复制到输出缓冲区，并清零整个栈帧中的临时密钥材料。
 // 清零范围覆盖密钥块、基础上下文、工作上下文、U 与 T 缓冲区。
 .Lpb_out:
@@ -752,14 +793,16 @@ _pbkdf2_sm3:
     ldp x29, x30, [sp], #16
     ret
 
-.globl _rng_bytes
 // 调用 getentropy 系统调用填充随机字节，单次最多请求 256 字节。
 // 随机字节用于盐、pepper、DEK、能力密钥与各类 GCM/协议随机数。
+.globl _rng_bytes
+.p2align 2
 _rng_bytes:
     stp x19, x20, [sp, #-32]!
     stp x21, x22, [sp, #16]
     mov x19, x0
     mov x20, x1
+
 .Lrng_loop:
     cbz x20, .Lrng_ok
     mov x21, #256
@@ -773,17 +816,21 @@ _rng_bytes:
     add x19, x19, x21
     sub x20, x20, x21
     b .Lrng_loop
+
 .Lrng_ok:
     mov x0, #0
     b .Lrng_ret
+
 .Lrng_fail:
     mov x0, #-1
+
 .Lrng_ret:
     ldp x21, x22, [sp, #16]
     ldp x19, x20, [sp], #32
     ret
 
 .section __TEXT,__const
+
 .align 4
 _sm3_iv:
     .long 0x7380166f, 0x4914b2b9, 0x172442d7, 0xda8a0600
