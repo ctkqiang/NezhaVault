@@ -219,6 +219,13 @@ _pbkdf2_sm3:
     mov     x22, x3
     mov     x23, x4
     mov     x24, x5
+    cbnz    x23, .Lpb_iter_ok
+    mov     x0, x24
+    mov     x1, #32
+    bl      _secure_zero
+    b       .Lpb_exit
+
+.Lpb_iter_ok:
 
     mov     x0, sp
     mov     x1, #64
@@ -370,6 +377,8 @@ _pbkdf2_sm3:
     add     x1, sp, #480
     mov     x2, #32
     bl      _memcpy
+
+.Lpb_exit:
     mov     x0, sp
     mov     x1, #544
     bl      _secure_zero

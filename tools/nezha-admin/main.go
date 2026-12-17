@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
@@ -15,7 +14,14 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"time"
+)
+
+const (
+	maxFrame    = 8192
+	respHdrSize = 32
+	maxRespBody = maxFrame - respHdrSize
 )
 
 // 协议常量定义：请求与响应魔数、操作码、TLV 标签以及请求标志位。
@@ -179,14 +185,16 @@ func hmacSM3(key, msg []byte) [32]byte {
 // 把标签与值编码为 4 字节头加载荷的 TLV 字节串。
 // 标签和长度均按大端序写入，供请求体构造与响应解析使用。
 func tlv(tag uint16, val []byte) []byte {
+	if len(val) > 65535 {
+		fmt.Fprintf(os.Stderr, "tlv 0x%04x value too large (%d bytes)\n", tag, len(val))
+		os.Exit(2)
+	}
 	b := make([]byte, 4+len(val))
 	binary.BigEndian.PutUint16(b[0:2], tag)
 	binary.BigEndian.PutUint16(b[2:4], uint16(len(val)))
 	copy(b[4:], val)
 	return b
 }
-
-func tlvBytes(tag uint16, val []byte) []byte { return tlv(tag, val) }
 
 // 把 32 位整数按大端序编码为 4 字节后包装成 TLV。
 // 用于版本号、权限位与计数等字段的请求体构造。
@@ -233,19 +241,21 @@ func parseTLVs(b []byte) ([]tlvPair, error) {
 	return out, nil
 }
 
-// 保存单条套接字连接与管理员认证信息的客户端状态。
-// client 记录自增请求编号，并在每个请求中生成随机数与时间戳用于构造认证块。
+// 保存单条套接字连接与能力认证信息的客户端状态。
+// client 记录自增请求编号，支持管理员与开发者能力鉴权。
 type client struct {
-	conn     net.Conn
-	rid      uint64
-	adminID  string
-	adminKey []byte
-	hasAdmin bool
-	verbose  bool
+	conn      net.Conn
+	rid       uint64
+	authType  byte
+	principal string
+	capID     string
+	capKey    []byte
+	hasAuth   bool
+	verbose   bool
 }
 
 // 发送一个 NZV1 请求帧并读取完整响应。
-// 函数为认证请求构造前缀、主体、能力编号与能力密钥的 HMAC-SM3 签名，解析响应头与 TLV 响应体，并校验响应魔数与请求编号回显。
+// 函数为认证请求构造前缀、主体、能力编号与能力密钥的 HMAC-SM3 签名，解析响应头与 TLV 响应体，并校验响应魔数、协议版本、边界与请求编号回显。
 func (c *client) call(op byte, body []byte, flags uint16) (byte, []tlvPair, uint64, error) {
 	c.rid++
 	var authBlock []byte
@@ -261,20 +271,23 @@ func (c *client) call(op byte, body []byte, flags uint16) (byte, []tlvPair, uint
 	header[5] = op
 	binary.BigEndian.PutUint16(header[6:8], flags)
 	binary.BigEndian.PutUint32(header[8:12], uint32(len(body)))
-	if c.hasAdmin && op != opHello {
-		principal := []byte("admin")
-		keyid := []byte(c.adminID)
+	if c.hasAuth && op != opHello {
+		principal := []byte(c.principal)
+		keyid := []byte(c.capID)
 		authLen = 40 + len(principal) + len(keyid)
+	}
+	if 48+authLen+len(body) > maxFrame {
+		return 0, nil, 0, fmt.Errorf("request frame too large: %d > %d", 48+authLen+len(body), maxFrame)
 	}
 	binary.BigEndian.PutUint32(header[12:16], uint32(authLen))
 	binary.BigEndian.PutUint64(header[16:24], c.rid)
 	binary.BigEndian.PutUint64(header[24:32], ts)
 	copy(header[32:48], nonce[:])
 	if authLen > 0 {
-		principal := []byte("admin")
-		keyid := []byte(c.adminID)
+		principal := []byte(c.principal)
+		keyid := []byte(c.capID)
 		block := make([]byte, 40+len(principal)+len(keyid))
-		block[0] = 1
+		block[0] = c.authType
 		block[1] = 1
 		binary.BigEndian.PutUint16(block[2:4], uint16(len(principal)))
 		binary.BigEndian.PutUint16(block[4:6], uint16(len(keyid)))
@@ -286,12 +299,17 @@ func (c *client) call(op byte, body []byte, flags uint16) (byte, []tlvPair, uint
 		transcript = append(transcript, principal...)
 		transcript = append(transcript, keyid...)
 		transcript = append(transcript, body...)
-		mac := hmacSM3(c.adminKey, transcript)
+		mac := hmacSM3(c.capKey, transcript)
 		copy(block[8:40], mac[:])
 		authBlock = block
 	}
-	frame := append(header[:], authBlock...)
+	frame := make([]byte, 0, 48+len(authBlock)+len(body))
+	frame = append(frame, header[:]...)
+	frame = append(frame, authBlock...)
 	frame = append(frame, body...)
+	if err := c.conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		return 0, nil, 0, err
+	}
 	if _, err := c.conn.Write(frame); err != nil {
 		return 0, nil, 0, err
 	}
@@ -302,8 +320,14 @@ func (c *client) call(op byte, body []byte, flags uint16) (byte, []tlvPair, uint
 	if binary.BigEndian.Uint32(rh[0:4]) != respMagic {
 		return 0, nil, 0, errors.New("bad response magic")
 	}
+	if rh[4] != 1 {
+		return 0, nil, 0, fmt.Errorf("unsupported response proto version: %d", rh[4])
+	}
 	status := rh[5]
 	blen := binary.BigEndian.Uint32(rh[8:12])
+	if blen > maxRespBody {
+		return 0, nil, 0, fmt.Errorf("response body too large: %d > %d", blen, maxRespBody)
+	}
 	rid := binary.BigEndian.Uint64(rh[16:24])
 	aseq := binary.BigEndian.Uint64(rh[24:32])
 	if rid != c.rid {
@@ -317,42 +341,45 @@ func (c *client) call(op byte, body []byte, flags uint16) (byte, []tlvPair, uint
 	return status, tlvs, aseq, err
 }
 
-// 以可读形式打印响应 TLV 列表。
+// 以可读形式打印响应 TLV 列表到指定输出流。
 // 字符串与标识类字段直接显示文本，能力密钥以十六进制输出，嵌套 RECORD 递归展开。
-func dumpTLVs(tlvs []tlvPair, indent string) {
+func dumpTLVs(w io.Writer, tlvs []tlvPair, indent string) {
 	for _, tv := range tlvs {
 		switch tv.tag {
 		case tagName, tagDevID, tagCapID, tagWho, tagVaultID, tagSuite, tagNamePrefix:
-			fmt.Printf("%s0x%04x %s\n", indent, tv.tag, string(tv.val))
+			fmt.Fprintf(w, "%s0x%04x %s\n", indent, tv.tag, string(tv.val))
 		case tagValue:
-			fmt.Printf("%s0x%04x (%d bytes) %s\n", indent, tv.tag, len(tv.val), string(tv.val))
+			fmt.Fprintf(w, "%s0x%04x (%d bytes) %s\n", indent, tv.tag, len(tv.val), string(tv.val))
 		case tagCapSecret:
-			fmt.Printf("%s0x%04x %s\n", indent, tv.tag, hex.EncodeToString(tv.val))
+			fmt.Fprintf(w, "%s0x%04x %s\n", indent, tv.tag, hex.EncodeToString(tv.val))
 		case tagRecord:
-			fmt.Printf("%s0x%04x record:\n", indent, tv.tag)
+			fmt.Fprintf(w, "%s0x%04x record:\n", indent, tv.tag)
 			sub, err := parseTLVs(tv.val)
-			if err == nil {
-				dumpTLVs(sub, indent+"  ")
+			if err != nil {
+				fmt.Fprintf(w, "%s  <invalid nested tlv: %v>\n", indent, err)
+			} else {
+				dumpTLVs(w, sub, indent+"  ")
 			}
 		default:
 			if len(tv.val) <= 8 {
-				fmt.Printf("%s0x%04x %s\n", indent, tv.tag, hex.EncodeToString(tv.val))
+				fmt.Fprintf(w, "%s0x%04x %s\n", indent, tv.tag, hex.EncodeToString(tv.val))
 			} else {
-				fmt.Printf("%s0x%04x (%d bytes) %s\n", indent, tv.tag, len(tv.val), hex.EncodeToString(tv.val))
+				fmt.Fprintf(w, "%s0x%04x (%d bytes) %s\n", indent, tv.tag, len(tv.val), hex.EncodeToString(tv.val))
 			}
 		}
 	}
 }
 
 // 输出命令行用法与支持的操作命令列表。
-// 列出全局参数、管理员凭据参数以及各子命令的选项说明。
+// 列出全局参数、环境变量以及各子命令的选项说明。
 func usage() {
 	fmt.Fprintf(os.Stderr, `nezha-admin: raw-frame Go caller for NezhaVault
-usage: nezha-admin [--socket PATH] [--admin-id ID] [--admin-key HEX] <command> [args]
+usage: nezha-admin [--socket PATH] [--admin-id ID] [--admin-key HEX] [--dev DEV_ID] [--verbose] <command> [args]
+env:   NEZHA_ADMIN_ID, NEZHA_ADMIN_KEY (recommended over CLI flags)
 commands:
   hello
   put --name N --value V [--cas N]
-  get --name N [--version V]
+  get --name N [--version V] [--raw]
   inspect --name N
   list [--prefix P]
   deprecate --name N --version V
@@ -371,52 +398,59 @@ commands:
 `)
 }
 
+// 收集已通过 flag.FlagSet 解析并显式设置的标志名集合。
+func visitedFlags(fs *flag.FlagSet) map[string]bool {
+	seen := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) {
+		seen[f.Name] = true
+	})
+	return seen
+}
+
+func requireUint32(name string, v uint64) uint32 {
+	if v > 0xffffffff {
+		fmt.Fprintf(os.Stderr, "--%s out of uint32 range: %d\n", name, v)
+		os.Exit(2)
+	}
+	return uint32(v)
+}
+
 // 解析全局命令行参数与子命令参数，建立 Unix 套接字连接并调用对应协议操作。
 // 支持 hello、秘密读写与状态操作、能力管理、审计查询及优雅关闭等命令。
 func main() {
 	socketPath := "nezha.sock"
 	adminID := os.Getenv("NEZHA_ADMIN_ID")
 	adminKeyHex := os.Getenv("NEZHA_ADMIN_KEY")
-	cmdIdx := 1
-	for cmdIdx < len(os.Args) {
-		a := os.Args[cmdIdx]
-		switch {
-		case a == "--socket" && cmdIdx+1 < len(os.Args):
-			socketPath = os.Args[cmdIdx+1]
-			cmdIdx += 2
-			continue
-		case len(a) > 9 && a[:9] == "--socket=":
-			socketPath = a[9:]
-			cmdIdx++
-			continue
-		case a == "--admin-id" && cmdIdx+1 < len(os.Args):
-			adminID = os.Args[cmdIdx+1]
-			cmdIdx += 2
-			continue
-		case len(a) > 11 && a[:11] == "--admin-id=":
-			adminID = a[11:]
-			cmdIdx++
-			continue
-		case a == "--admin-key" && cmdIdx+1 < len(os.Args):
-			adminKeyHex = os.Args[cmdIdx+1]
-			cmdIdx += 2
-			continue
-		case len(a) > 12 && a[:12] == "--admin-key=":
-			adminKeyHex = a[12:]
-			cmdIdx++
-			continue
+	devPrincipal := os.Getenv("NEZHA_DEV_ID")
+	verbose := false
+
+	global := flag.NewFlagSet("nezha-admin", flag.ContinueOnError)
+	global.SetOutput(os.Stderr)
+	global.Usage = usage
+	global.StringVar(&socketPath, "socket", socketPath, "")
+	global.StringVar(&adminID, "admin-id", adminID, "")
+	global.StringVar(&adminKeyHex, "admin-key", adminKeyHex, "")
+	global.StringVar(&devPrincipal, "dev", devPrincipal, "")
+	global.BoolVar(&verbose, "verbose", false, "")
+	if err := global.Parse(os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
 		}
-		break
+		os.Exit(2)
 	}
-	if cmdIdx >= len(os.Args) {
+	args := global.Args()
+	if len(args) == 0 {
 		usage()
 		os.Exit(2)
 	}
-	args := os.Args[cmdIdx:]
 	cmd := args[0]
 	rest := args[1:]
+	if cmd == "help" || cmd == "-h" || cmd == "--help" {
+		usage()
+		os.Exit(0)
+	}
 	if cmd != "hello" && (adminID == "" || adminKeyHex == "") {
-		fmt.Fprintln(os.Stderr, "admin-id and admin-key are required for this command")
+		fmt.Fprintln(os.Stderr, "admin-id and admin-key are required for this command (or set NEZHA_ADMIN_ID / NEZHA_ADMIN_KEY)")
 		os.Exit(2)
 	}
 	key, err := hex.DecodeString(adminKeyHex)
@@ -428,62 +462,79 @@ func main() {
 		fmt.Fprintln(os.Stderr, "admin-key must decode to 32 bytes")
 		os.Exit(2)
 	}
-	conn, err := net.Dial("unix", socketPath)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "connect:", err)
-		os.Exit(1)
-	}
-	defer conn.Close()
-	c := &client{conn: conn, adminID: adminID, adminKey: key, hasAdmin: adminID != "" && len(key) == 32}
+
 	var op byte
 	var body []byte
 	var flags uint16
+	rawOutput := false
 	sub := flag.NewFlagSet(cmd, flag.ExitOnError)
-	var name, value, prefix, dev, capID, capIDOut string
-	var version, expected, count, from uint
+	var name, value, prefix, dev, capID string
+	var version, expected, count, from, expiresU uint64
 	switch cmd {
 	case "hello":
+		sub.Parse(rest)
 		op = opHello
 	case "put":
 		sub.StringVar(&name, "name", "", "")
 		sub.StringVar(&value, "value", "", "")
-		sub.UintVar(&expected, "cas", 0, "")
+		sub.Uint64Var(&expected, "cas", 0, "")
 		sub.Parse(rest)
+		seen := visitedFlags(sub)
+		if name == "" || !seen["value"] {
+			fmt.Fprintln(os.Stderr, "put requires --name and --value")
+			os.Exit(2)
+		}
 		op = opSecretPut
 		body = append(body, tlv(tagName, []byte(name))...)
 		body = append(body, tlv(tagValue, []byte(value))...)
-		if hasFlag(rest, "cas") {
+		if seen["cas"] {
 			flags |= flagCAS
-			body = append(body, tlvU32(tagVersion, uint32(expected))...)
+			body = append(body, tlvU32(tagVersion, requireUint32("cas", expected))...)
 		}
 	case "get":
 		sub.StringVar(&name, "name", "", "")
-		sub.UintVar(&version, "version", 0, "")
+		sub.Uint64Var(&version, "version", 0, "")
+		sub.BoolVar(&rawOutput, "raw", false, "")
 		sub.Parse(rest)
+		seen := visitedFlags(sub)
+		if name == "" {
+			fmt.Fprintln(os.Stderr, "get requires --name")
+			os.Exit(2)
+		}
 		op = opSecretGet
 		body = append(body, tlv(tagName, []byte(name))...)
-		if hasFlag(rest, "version") {
+		if seen["version"] {
 			flags |= flagExplicit
-			body = append(body, tlvU32(tagVersion, uint32(version))...)
+			body = append(body, tlvU32(tagVersion, requireUint32("version", version))...)
 		}
 	case "inspect":
 		sub.StringVar(&name, "name", "", "")
 		sub.Parse(rest)
+		if name == "" {
+			fmt.Fprintln(os.Stderr, "inspect requires --name")
+			os.Exit(2)
+		}
 		op = opSecretInspect
 		body = append(body, tlv(tagName, []byte(name))...)
 	case "list":
 		sub.StringVar(&prefix, "prefix", "", "")
 		sub.Parse(rest)
+		seen := visitedFlags(sub)
 		op = opSecretList
-		if hasFlag(rest, "prefix") {
+		if seen["prefix"] {
 			body = append(body, tlv(tagNamePrefix, []byte(prefix))...)
 		}
 	case "deprecate", "activate", "revoke":
 		sub.StringVar(&name, "name", "", "")
-		sub.UintVar(&version, "version", 0, "")
+		sub.Uint64Var(&version, "version", 0, "")
 		sub.Parse(rest)
+		seen := visitedFlags(sub)
+		if name == "" || !seen["version"] {
+			fmt.Fprintf(os.Stderr, "%s requires --name and --version\n", cmd)
+			os.Exit(2)
+		}
 		body = append(body, tlv(tagName, []byte(name))...)
-		body = append(body, tlvU32(tagVersion, uint32(version))...)
+		body = append(body, tlvU32(tagVersion, requireUint32("version", version))...)
 		switch cmd {
 		case "deprecate":
 			op = opSecretDeprec
@@ -494,12 +545,17 @@ func main() {
 		}
 	case "destroy":
 		sub.StringVar(&name, "name", "", "")
-		sub.UintVar(&version, "version", 0, "")
+		sub.Uint64Var(&version, "version", 0, "")
 		sub.Parse(rest)
+		seen := visitedFlags(sub)
+		if name == "" {
+			fmt.Fprintln(os.Stderr, "destroy requires --name")
+			os.Exit(2)
+		}
 		op = opSecretDestroy
 		body = append(body, tlv(tagName, []byte(name))...)
-		if hasFlag(rest, "version") {
-			body = append(body, tlvU32(tagVersion, uint32(version))...)
+		if seen["version"] {
+			body = append(body, tlvU32(tagVersion, requireUint32("version", version))...)
 		} else {
 			flags |= flagDestroyAll
 		}
@@ -510,7 +566,13 @@ func main() {
 		sub.Uint64Var(&expiresU, "expires", 0, "")
 		sub.StringVar(&prefix, "prefix", "", "")
 		sub.Parse(rest)
-		sc, err := strconv.ParseUint(scopes, 16, 32)
+		seen := visitedFlags(sub)
+		if dev == "" || scopes == "" {
+			fmt.Fprintln(os.Stderr, "cap-issue requires --dev and --scopes")
+			os.Exit(2)
+		}
+		cleanScopes := strings.TrimPrefix(strings.TrimPrefix(scopes, "0x"), "0X")
+		sc, err := strconv.ParseUint(cleanScopes, 16, 32)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "bad scopes:", err)
 			os.Exit(2)
@@ -518,22 +580,27 @@ func main() {
 		op = opCapIssue
 		body = append(body, tlv(tagDevID, []byte(dev))...)
 		body = append(body, tlvU32(tagScopes, uint32(sc))...)
-		if hasFlag(rest, "expires") {
+		if seen["expires"] {
 			body = append(body, tlvU64(tagExpires, expiresU)...)
 		}
-		if hasFlag(rest, "prefix") {
+		if seen["prefix"] {
 			body = append(body, tlv(tagNamePrefix, []byte(prefix))...)
 		}
 	case "cap-list":
 		sub.StringVar(&dev, "dev", "", "")
 		sub.Parse(rest)
+		seen := visitedFlags(sub)
 		op = opCapList
-		if hasFlag(rest, "dev") {
+		if seen["dev"] {
 			body = append(body, tlv(tagDevID, []byte(dev))...)
 		}
 	case "cap-revoke", "cap-rotate", "cap-inspect":
 		sub.StringVar(&capID, "cap-id", "", "")
 		sub.Parse(rest)
+		if capID == "" {
+			fmt.Fprintf(os.Stderr, "%s requires --cap-id\n", cmd)
+			os.Exit(2)
+		}
 		body = append(body, tlv(tagCapID, []byte(capID))...)
 		switch cmd {
 		case "cap-revoke":
@@ -544,23 +611,49 @@ func main() {
 			op = opCapInspect
 		}
 	case "audit-head":
+		sub.Parse(rest)
 		op = opAuditHead
 	case "audit-verify":
+		sub.Parse(rest)
 		op = opAuditVerify
 	case "audit-tail":
-		sub.UintVar(&from, "from", 1, "")
-		sub.UintVar(&count, "count", 16, "")
+		sub.Uint64Var(&from, "from", 1, "")
+		sub.Uint64Var(&count, "count", 16, "")
 		sub.Parse(rest)
 		op = opAuditTail
-		body = append(body, tlvU64(tagAuditSeq, uint64(from))...)
-		body = append(body, tlvU32(tagCount, uint32(count))...)
+		body = append(body, tlvU64(tagAuditSeq, from)...)
+		body = append(body, tlvU32(tagCount, requireUint32("count", count))...)
 	case "shutdown":
+		sub.Parse(rest)
 		op = opShutdown
 	default:
-		_ = capIDOut
 		usage()
 		os.Exit(2)
 	}
+
+	conn, err := net.DialTimeout("unix", socketPath, 10*time.Second)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "connect:", err)
+		os.Exit(1)
+	}
+	defer conn.Close()
+
+	authType := byte(1)
+	principal := "admin"
+	if devPrincipal != "" {
+		authType = 2
+		principal = devPrincipal
+	}
+	c := &client{
+		conn:      conn,
+		authType:  authType,
+		principal: principal,
+		capID:     adminID,
+		capKey:    key,
+		hasAuth:   adminID != "" && len(key) == 32,
+		verbose:   verbose,
+	}
+
 	status, tlvs, aseq, err := c.call(op, body, flags)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "rpc:", err)
@@ -568,7 +661,7 @@ func main() {
 	}
 	if status != 0 {
 		fmt.Fprintf(os.Stderr, "error status=%d audit_seq=%d\n", status, aseq)
-		dumpTLVs(tlvs, "")
+		dumpTLVs(os.Stderr, tlvs, "")
 		os.Exit(1)
 	}
 	if op == opSecretGet {
@@ -577,7 +670,9 @@ func main() {
 			switch tv.tag {
 			case tagValue:
 				os.Stdout.Write(tv.val)
-				os.Stdout.Write([]byte("\n"))
+				if !rawOutput {
+					os.Stdout.Write([]byte("\n"))
+				}
 			case tagVersion:
 				versionVal = tv.val
 			case tagState:
@@ -590,22 +685,7 @@ func main() {
 		return
 	}
 	fmt.Printf("status=0 audit_seq=%d\n", aseq)
-	dumpTLVs(tlvs, "")
-}
-
-// 全局变量保存 cap-issue 子命令解析出的有效期参数。
-// 该变量在子命令参数解析阶段由 flag 包写入，随后用于构造能力有效期 TLV。
-var expiresU uint64
-
-// 检查子命令参数列表中是否显式出现某个布尔标志名。
-// 同时支持 -name 与 --name 以及带等号的 --name=value 形式。
-func hasFlag(args []string, name string) bool {
-	for _, a := range args {
-		if a == "-"+name || a == "--"+name || len(a) > len(name)+2 && (a[:len(name)+2] == "--"+name+"=" || a[:len(name)+1] == "-"+name+"=") {
-			return true
-		}
-	}
-	return false
+	dumpTLVs(os.Stdout, tlvs, "")
 }
 
 // 从字节切片读取大端序 32 位整数。
@@ -625,5 +705,3 @@ func beU8(b []byte) uint8 {
 	}
 	return b[0]
 }
-
-var _ = bytes.Equal

@@ -8,7 +8,7 @@
 
 .text
 
-// 重置全局行缓冲区长度计数器。
+// 重置全局行缓冲区长度计数器与溢出标志。
 // 随后所有行追加函数都会从缓冲区起始位置开始构造下一行 key=value 文本。
 .globl  _line_reset
 .p2align 2
@@ -16,16 +16,25 @@ _line_reset:
     adrp    x0, _g_line_len@PAGE
     add     x0, x0, _g_line_len@PAGEOFF
     str     xzr, [x0]
+    adrp    x0, _g_line_err@PAGE
+    add     x0, x0, _g_line_err@PAGEOFF
+    str     wzr, [x0]
     ret
 
 // 把任意字节片段追加到全局行缓冲区并推进长度计数。
-// 调用者保证单行长度不超过缓冲区容量；该函数不进行额外边界检查。
+// 若追加后将超过 16384 字节容量，则置位 _g_line_err 并放弃写入，防止 BSS 越界。
 .globl  _line_add
 .p2align 2
 _line_add:
     adrp    x2, _g_line_len@PAGE
     add     x2, x2, _g_line_len@PAGEOFF
     ldr     x2, [x2]
+    mov     x6, #16384
+    cmp     x2, x6
+    b.hi    .Lla_ovf
+    sub     x6, x6, x2
+    cmp     x1, x6
+    b.hi    .Lla_ovf
     adrp    x3, _g_linebuf@PAGE
     add     x3, x3, _g_linebuf@PAGEOFF
     add     x3, x3, x2
@@ -45,7 +54,14 @@ _line_add:
     str     x2, [x0]
     ret
 
-// 向行缓冲区追加单个字节。
+.Lla_ovf:
+    adrp    x0, _g_line_err@PAGE
+    add     x0, x0, _g_line_err@PAGEOFF
+    mov     w1, #1
+    str     w1, [x0]
+    ret
+
+// 向行缓冲区追加单个字节，超出 16384 字节时置位溢出标志。
 // 主要用于换行符、等号及其他单字节分隔符的序列化。
 .globl  _line_add_c
 .p2align 2
@@ -53,6 +69,8 @@ _line_add_c:
     adrp    x1, _g_line_len@PAGE
     add     x1, x1, _g_line_len@PAGEOFF
     ldr     x2, [x1]
+    cmp     x2, #16384
+    b.hs    .Llac_ovf
     adrp    x3, _g_linebuf@PAGE
     add     x3, x3, _g_linebuf@PAGEOFF
     strb    w0, [x3, x2]
@@ -60,18 +78,29 @@ _line_add_c:
     str     x2, [x1]
     ret
 
+.Llac_ovf:
+    adrp    x0, _g_line_err@PAGE
+    add     x0, x0, _g_line_err@PAGEOFF
+    mov     w1, #1
+    str     w1, [x0]
+    ret
+
 // 把 64 位无符号整数转换为十进制文本并追加到行缓冲区。
-// 内部先定位当前行尾，调用十进制转换函数后更新总长度。
+// 先检查至少保留 20 字节空闲空间，防止越界写入。
 .globl  _line_add_dec
 .p2align 2
 _line_add_dec:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-32]!
 
     mov     x19, x0
     adrp    x0, _g_line_len@PAGE
     add     x0, x0, _g_line_len@PAGEOFF
     ldr     x20, [x0]
+    mov     x1, #16364
+    cmp     x20, x1
+    b.hi    .Llad_ovf
     adrp    x1, _g_linebuf@PAGE
     add     x1, x1, _g_linebuf@PAGEOFF
     add     x0, x1, x20
@@ -81,17 +110,26 @@ _line_add_dec:
     adrp    x1, _g_line_len@PAGE
     add     x1, x1, _g_line_len@PAGEOFF
     str     x20, [x1]
+    b       .Llad_ret
 
+.Llad_ovf:
+    adrp    x0, _g_line_err@PAGE
+    add     x0, x0, _g_line_err@PAGEOFF
+    mov     w1, #1
+    str     w1, [x0]
+
+.Llad_ret:
     ldp     x19, x20, [sp], #32
     ldp     x29, x30, [sp], #16
     ret
 
 // 把二进制字节编码为小写十六进制并追加到行缓冲区。
-// 长度计数按输入字节数的两倍增加。
+// 编码前校验 2*len 不超过剩余缓冲区空间，越界则置位 _g_line_err。
 .globl  _line_add_hex
 .p2align 2
 _line_add_hex:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-32]!
     stp     x21, x22, [sp, #16]
 
@@ -100,6 +138,13 @@ _line_add_hex:
     adrp    x0, _g_line_len@PAGE
     add     x0, x0, _g_line_len@PAGEOFF
     ldr     x21, [x0]
+    mov     x1, #16384
+    cmp     x21, x1
+    b.hi    .Llah_ovf
+    sub     x1, x1, x21
+    lsr     x1, x1, #1
+    cmp     x20, x1
+    b.hi    .Llah_ovf
     adrp    x1, _g_linebuf@PAGE
     add     x1, x1, _g_linebuf@PAGEOFF
     add     x0, x1, x21
@@ -111,7 +156,15 @@ _line_add_hex:
     adrp    x0, _g_line_len@PAGE
     add     x0, x0, _g_line_len@PAGEOFF
     str     x21, [x0]
+    b       .Llah_ret
 
+.Llah_ovf:
+    adrp    x0, _g_line_err@PAGE
+    add     x0, x0, _g_line_err@PAGEOFF
+    mov     w1, #1
+    str     w1, [x0]
+
+.Llah_ret:
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #32
     ldp     x29, x30, [sp], #16
@@ -158,11 +211,20 @@ _line_nl:
 .p2align 2
 _line_emit:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
 
     mov     x19, x0
     mov     x20, x1
+    adrp    x0, _g_line_err@PAGE
+    add     x0, x0, _g_line_err@PAGEOFF
+    ldr     w1, [x0]
+    cbz     w1, .Lle_no_err
+    mov     x0, #-EINVAL
+    b       .Lle_ret
+
+.Lle_no_err:
     adrp    x0, _g_line_len@PAGE
     add     x0, x0, _g_line_len@PAGEOFF
     ldr     x21, [x0]
@@ -346,7 +408,13 @@ _path_with_suffix:
     mov     x0, x20
     bl      _strlen
     mov     x23, x0
-    cmp     x23, #500
+    cbz     x23, .Lps_bad
+    cmp     x23, #511
+    b.hi    .Lps_bad
+    cmp     x22, #511
+    b.hi    .Lps_bad
+    add     x0, x23, x22
+    cmp     x0, #511
     b.hi    .Lps_bad
     mov     x0, x19
     mov     x1, x20
@@ -378,6 +446,7 @@ _path_with_suffix:
 .p2align 2
 _build_store_paths:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
 
     adrp    x0, _g_tmp_path@PAGE
     add     x0, x0, _g_tmp_path@PAGEOFF
@@ -387,6 +456,7 @@ _build_store_paths:
     add     x2, x2, s_suffix_tmp@PAGEOFF
     mov     x3, #4
     bl      _path_with_suffix
+    cbnz    x0, .Lbsp_ret
     adrp    x0, _g_audit_path@PAGE
     add     x0, x0, _g_audit_path@PAGEOFF
     adrp    x1, _g_store_path@PAGE
@@ -396,6 +466,7 @@ _build_store_paths:
     mov     x3, #6
     bl      _path_with_suffix
 
+.Lbsp_ret:
     ldp     x29, x30, [sp], #16
     ret
 

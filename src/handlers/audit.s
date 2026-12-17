@@ -63,9 +63,22 @@ _op_audit_verify:
 .Lavf_empty:
     stp     xzr, xzr, [sp]
     stp     xzr, xzr, [sp, #16]
+    stp     xzr, xzr, [sp, #32]
     mov     x22, #0
 
 .Lavf_build:
+    // 校验磁盘链头与内存记录的 _g_audit_seq / _g_audit_head 完全一致，防止外部截断绕过。
+    adrp    x0, _g_audit_seq@PAGE
+    add     x0, x0, _g_audit_seq@PAGEOFF
+    ldr     x0, [x0]
+    cmp     x22, x0
+    b.ne    .Lavf_internal
+    add     x0, sp, #16
+    adrp    x1, _g_audit_head@PAGE
+    add     x1, x1, _g_audit_head@PAGEOFF
+    mov     x2, #32
+    bl      _ct_equal
+    cbz     x0, .Lavf_internal
     bl      _tlv_reset
     mov     w0, #TAG_COUNT
     mov     w1, w22
@@ -116,9 +129,9 @@ _op_audit_tail:
     mov     x3, #16
     ldr     w0, [x19, R_COUNT_PRES]
     cbz     w0, .Ltail_want_ok
-    ldr     x3, [x19, R_COUNT]
-    cbz     x3, .Ltail_bad
-    cmp     x3, #MAX_AUDIT_TAIL
+    ldr     w3, [x19, R_COUNT]
+    cbz     w3, .Ltail_bad
+    cmp     w3, #MAX_AUDIT_TAIL
     b.ls    .Ltail_want_ok
     mov     x3, #MAX_AUDIT_TAIL
 
@@ -141,25 +154,31 @@ _op_audit_tail:
     ldr     x0, [sp, #256]
     cmp     x20, x0
     b.hs    .Ltail_scanned
-    add     x0, sp, x20, lsl #3
-    str     x21, [x0]
-    add     x20, x20, #1
-    ldr     x0, [sp, #256]
-    cmp     x20, x0
+    ldr     x0, [sp, #272]
+    ldr     x1, [sp, #280]
+    add     x26, x0, x1
+    cmp     x21, x26
     b.hs    .Ltail_scanned
+    sub     x27, x26, x21
+    cmp     x27, #AUD_HDR
+    b.lo    .Ltail_scanned
     add     x0, x21, #AUD_NAMELEN
     bl      _be16_load
     mov     x22, x0
+    cmp     x22, #MAX_NAME
+    b.hi    .Ltail_scanned
     add     x0, x21, #AUD_WHOLEN
     bl      _be16_load
-    add     x0, x0, x22
-    add     x0, x0, #AUD_HDR
-    add     x21, x21, x0
-    ldr     x0, [sp, #272]
-    ldr     x1, [sp, #280]
-    add     x0, x0, x1
-    cmp     x21, x0
-    b.hs    .Ltail_scanned
+    cmp     x0, #120
+    b.hi    .Ltail_scanned
+    add     x23, x0, x22
+    add     x23, x23, #AUD_HDR
+    cmp     x23, x27
+    b.hi    .Ltail_scanned
+    add     x0, sp, x20, lsl #3
+    str     x21, [x0]
+    add     x20, x20, #1
+    add     x21, x21, x23
     b       .Ltail_scan_loop
 
 .Ltail_scanned:
@@ -181,6 +200,8 @@ _op_audit_tail:
     add     x0, sp, x24, lsl #3
     ldr     x21, [x0]
     bl      _tlv_open_record
+    cmp     x0, #0
+    b.lt    .Ltail_ok
     mov     x25, x0
     add     x0, x21, #AUD_SEQ
     bl      _be64_load

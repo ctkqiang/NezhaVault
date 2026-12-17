@@ -187,6 +187,16 @@ _sm3_block:
     eor     w28, w28, w0
     str     w28, [x19, #28]
 
+    // 清零栈上 272 字节消息扩展表 W[0..67]，避免口令、密钥与明文摘要块残留。
+    mov     x0, sp
+    mov     x1, #272
+
+.Lblk_zero:
+    stp     xzr, xzr, [x0], #16
+    subs    x1, x1, #16
+    b.ne    .Lblk_zero
+    dmb     ishst
+
     ldp     x27, x28, [sp, #352]
     ldp     x25, x26, [sp, #336]
     ldp     x23, x24, [sp, #320]

@@ -28,6 +28,7 @@
 .equ SYS_recvfrom,      29
 .equ SYS_accept,        30
 .equ SYS_sigaction,     46
+.equ SYS_umask,         60
 .equ SYS_fcntl,         92
 .equ SYS_munmap,        73
 .equ SYS_fsync,         95
@@ -47,6 +48,9 @@
 .equ SYS_ftruncate,     201
 .equ SYS_mlock,         203
 .equ SYS_poll,          230
+.equ SYS_stat64,        338
+.equ SYS_fstat64,       339
+.equ SYS_lstat64,       340
 .equ SYS_getentropy,    500
 
 // 文件打开标志、非阻塞控制标志与 Unix 域套接字相关常量。
@@ -55,11 +59,14 @@
 .equ O_WRONLY,          1
 .equ O_RDWR,            2
 .equ O_APPEND,          0x0008
+.equ O_NOFOLLOW,        0x0100
 .equ O_CREAT,           0x0200
 .equ O_TRUNC,           0x0400
 .equ O_EXCL,            0x0800
 .equ O_NONBLOCK,        0x0004
+.equ F_GETFL,           3
 .equ F_SETFL,           4
+.equ F_FULLFSYNC,       51
 
 .equ AF_UNIX,           1
 .equ SOCK_STREAM,       1
@@ -79,9 +86,12 @@
 .equ POLLOUT,           0x0004
 .equ POLLERR,           0x0008
 .equ POLLHUP,           0x0010
+.equ POLLNVAL,          0x0020
 
 .equ EAGAIN,            35
 .equ EINTR,             4
+.equ EIO,               5
 .equ ENOENT,            2
 .equ EEXIST,            17
 .equ EINVAL,            22
+.equ EPIPE,             32

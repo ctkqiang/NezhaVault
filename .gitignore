@@ -1,4 +1,10 @@
 build/
 tests/__pycache__/
+.ruff_cache/
 *.pyc
 .DS_Store
+test-vault.log
+*.nezha
+*.nezha.audit
+*.nezha.tmp
+*.sock

@@ -158,8 +158,11 @@ _alloc_secret:
     b       .Las_loop
 
 .Las_found:
+    mov     x20, x0
+    ldr     x1, =SEC_STRIDE
+    bl      _secure_zero
     mov     x1, #1
-    str     w1, [x0, SEC_USED]
+    str     w1, [x20, SEC_USED]
     mov     x0, x19
     b       .Las_ret
 
@@ -192,8 +195,11 @@ _alloc_cap:
     b       .Lac_loop
 
 .Lac_found:
+    mov     x20, x0
+    mov     x1, #CAP_STRIDE
+    bl      _secure_zero
     mov     x1, #1
-    str     w1, [x0, CAP_USED]
+    str     w1, [x20, CAP_USED]
     mov     x0, x19
     b       .Lac_ret
 
@@ -219,6 +225,10 @@ _state_clear:
     adrp    x0, _g_caps@PAGE
     add     x0, x0, _g_caps@PAGEOFF
     mov     x1, #32768
+    bl      _secure_zero
+    adrp    x0, _g_state_backup@PAGE
+    add     x0, x0, _g_state_backup@PAGEOFF
+    ldr     x1, =4235264
     bl      _secure_zero
 
     ldp     x29, x30, [sp], #16

@@ -153,7 +153,7 @@ _parse_secret_line:
     bl      _secret_ptr
     mov     x25, x0
     add     x0, x25, SEC_NAME
-    mov     x1, #MAX_NAME
+    mov     x1, #68
     bl      _secure_zero
     add     x0, x25, SEC_NAME
     ldr     x1, [sp, #0]
@@ -364,6 +364,9 @@ _parse_secret_line:
 
 .Lpsl_value_empty:
     strh    wzr, [x25, V_CTLEN]
+    add     x0, x25, V_NONCE
+    mov     x1, #(12 + MAX_VALUE + 16)
+    bl      _secure_zero
     b       .Lpsl_ok
 
 // 解析 wrapped 包裹密钥信封：12 字节随机数、32 字节包裹 DEK、16 字节标签。
@@ -586,6 +589,10 @@ _parse_cap_line:
     b.ne    .Lpcl_bad
     add     x0, sp, #16
     bl      _be32_load
+    cbz     w0, .Lpcl_bad
+    mov     w1, #SCOPE_ALL
+    bic     w2, w0, w1
+    cbnz    w2, .Lpcl_bad
     str     w0, [x27, CAP_SCOPES]
     b       .Lpcl_ok
 
@@ -598,7 +605,7 @@ _parse_cap_line:
     bl      _field_eq
     cbz     x0, .Lpcl_bad
     add     x0, x27, CAP_PREFIX
-    mov     x1, #MAX_PREFIX
+    mov     x1, #72
     bl      _secure_zero
     cbz     x22, .Lpcl_ok
     tst     x22, #1
@@ -613,6 +620,12 @@ _parse_cap_line:
     lsr     x1, x22, #1
     cmp     x0, x1
     b.ne    .Lpcl_bad
+    add     x0, x27, CAP_PREFIX
+    lsr     x1, x22, #1
+    mov     x2, #1
+    mov     x3, #MAX_PREFIX
+    bl      _valid_ident
+    cbz     x0, .Lpcl_bad
     b       .Lpcl_ok
 
 .Lpcl_try_created:

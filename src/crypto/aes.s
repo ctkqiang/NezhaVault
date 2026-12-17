@@ -144,8 +144,8 @@ _aes256_encrypt_block:
     ldp     x29, x30, [sp], #16
     ret
 
-// 实现 GCM 使用的 GF(2^128) 乘法，采用 128 次按位移位与条件约减。
-// 输入为 X 与 H 的高低 64 位字段，输出乘积 Z，用于 GHASH 的每个块混合。
+// 实现 GCM 使用的常量时间 GF(2^128) 乘法，采用 128 次按位移位与无分支位掩码约减。
+// 消除依赖 GHASH 子密钥 H 的条件分支，防止分支预测与时序侧信道泄漏。
 .globl  _gf_mul
 .p2align 2
 _gf_mul:
@@ -158,26 +158,23 @@ _gf_mul:
     movk    x9, #0xe100, lsl #48
 
 .Lgm_loop:
-    lsr     x10, x0, #63
-    cbz     x10, .Lgm_noxor
-    eor     x4, x4, x6
-    eor     x5, x5, x7
-
-.Lgm_noxor:
+    asr     x10, x0, #63
+    and     x11, x6, x10
+    and     x12, x7, x10
+    eor     x4, x4, x11
+    eor     x5, x5, x12
     lsl     x0, x0, #1
     lsr     x10, x1, #63
     orr     x0, x0, x10
     lsl     x1, x1, #1
     and     x10, x7, #1
+    neg     x10, x10
     lsr     x7, x7, #1
     lsr     x11, x6, #1
     lsl     x12, x6, #63
     orr     x7, x7, x12
-    mov     x6, x11
-    cbz     x10, .Lgm_nored
-    eor     x6, x6, x9
-
-.Lgm_nored:
+    and     x12, x9, x10
+    eor     x6, x11, x12
     subs    w8, w8, #1
     b.ne    .Lgm_loop
     mov     x0, x4
@@ -242,6 +239,8 @@ _ghash_update:
     b       .Lgh_loop
 
 .Lgh_done:
+    stp     xzr, xzr, [sp]
+    dmb     ishst
     add     sp, sp, #32
     ldp     x25, x26, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -258,6 +257,7 @@ _ghash_update:
 .p2align 2
 _aes_gcm_encrypt_key:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-80]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
@@ -272,6 +272,13 @@ _aes_gcm_encrypt_key:
     mov     x23, x5
     mov     x24, x6
     mov     x25, x7
+    lsr     x10, x21, #61
+    cbnz    x10, .Lgce_bad_len
+    movz    x10, #0xffe0
+    movk    x10, #0xffff, lsl #16
+    movk    x10, #0x000f, lsl #32
+    cmp     x23, x10
+    b.hi    .Lgce_bad_len
     mov     x1, sp
     bl      _aes256_expand
     stp     xzr, xzr, [sp, #256]
@@ -384,6 +391,10 @@ _aes_gcm_encrypt_key:
     cmp     x3, #16
     b.lo    .Lgce_tag
     mov     x26, #0
+    b       .Lgce_cleanup
+
+.Lgce_bad_len:
+    mov     x26, #-1
 
 .Lgce_cleanup:
     mov     x0, sp
@@ -407,6 +418,7 @@ _aes_gcm_encrypt_key:
 .p2align 2
 _aes_gcm_decrypt_key:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-80]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
@@ -421,6 +433,13 @@ _aes_gcm_decrypt_key:
     mov     x23, x5
     mov     x24, x6
     mov     x25, x7
+    lsr     x10, x21, #61
+    cbnz    x10, .Lgcd_fail
+    movz    x10, #0xffe0
+    movk    x10, #0xffff, lsl #16
+    movk    x10, #0x000f, lsl #32
+    cmp     x23, x10
+    b.hi    .Lgcd_fail
     mov     x1, sp
     bl      _aes256_expand
     stp     xzr, xzr, [sp, #256]

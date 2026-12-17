@@ -206,16 +206,18 @@ _op_required_scope:
 .p2align 2
 _auth_verify:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-80]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
-    sub     sp, sp, #528
+    sub     sp, sp, #544
     str     x0, [sp, #480]
     str     x1, [sp, #488]
     str     x2, [sp, #496]
     str     x3, [sp, #504]
+    str     x4, [sp, #520]
 
     mov     x26, #E_AUTH
     cmp     x4, #AUTH_HDR
@@ -242,7 +244,8 @@ _auth_verify:
     mov     x23, x0
     add     x0, x22, x23
     add     x0, x0, #AUTH_HDR
-    cmp     x0, x4
+    ldr     x1, [sp, #520]
+    cmp     x0, x1
     b.ne    .Lav_exit
     cmp     x22, #64
     b.hi    .Lav_exit
@@ -282,38 +285,19 @@ _auth_verify:
     cbz     x0, .Lav_exit
     ldr     w0, [x19, CAP_STATE]
     cmp     w0, #CAP_ST_REVOKED
-    b.ne    .Lav_st_ok
+    b.eq    .Lav_cap_revoked
+    cmp     w0, #CAP_ST_ACTIVE
+    b.ne    .Lav_exit
+    b       .Lav_st_ok
+
+.Lav_cap_revoked:
     mov     x26, #E_CAP_REVOKED
     b       .Lav_exit
 
+// 先解包能力密钥并验证指纹与 HMAC-SM3 请求签名，再检查能力有效期与时间戳窗口，
+// 避免未认证调用方借助 timestamp=0 枚举活跃能力编号与主体。
+
 .Lav_st_ok:
-    bl      _now_sec
-    str     x0, [sp, #512]
-    ldr     x1, [x19, CAP_EXPIRES]
-    cbz     x1, .Lav_exp_ok
-    cmp     x0, x1
-    b.ls    .Lav_exp_ok
-    mov     x26, #E_EXPIRED
-    b       .Lav_exit
-
-.Lav_exp_ok:
-    ldr     x0, [sp, #480]
-    add     x0, x0, #RH_TS
-    bl      _be64_load
-    mov     x1, x0
-    ldr     x2, [sp, #512]
-    sub     x3, x2, x1
-    cmp     x3, #0
-    b.ge    .Lav_ts_abs
-    neg     x3, x3
-
-.Lav_ts_abs:
-    cmp     x3, #300
-    b.ls    .Lav_ts_ok
-    mov     x26, #E_EXPIRED
-    b       .Lav_exit
-
-.Lav_ts_ok:
     add     x0, sp, #0
     add     x1, x19, #CAP_ID
     add     x2, x19, #CAP_DEV
@@ -389,6 +373,34 @@ _auth_verify:
     bl      _ct_equal
     cbz     x0, .Lav_fail_zero
 
+    // HMAC 验证通过后，检查能力有效期与 ±300 秒时间戳窗口。
+    bl      _now_sec
+    str     x0, [sp, #512]
+    ldr     x1, [x19, CAP_EXPIRES]
+    cbz     x1, .Lav_exp_ok
+    cmp     x0, x1
+    b.ls    .Lav_exp_ok
+    mov     x26, #E_EXPIRED
+    b       .Lav_exit
+
+.Lav_exp_ok:
+    ldr     x0, [sp, #480]
+    add     x0, x0, #RH_TS
+    bl      _be64_load
+    mov     x1, x0
+    ldr     x2, [sp, #512]
+    sub     x3, x2, x1
+    cmp     x3, #0
+    b.ge    .Lav_ts_abs
+    neg     x3, x3
+
+.Lav_ts_abs:
+    cmp     x3, #300
+    b.ls    .Lav_ts_ok
+    mov     x26, #E_EXPIRED
+    b       .Lav_exit
+
+.Lav_ts_ok:
     mov     x28, #0
 
 // 扫描进程内重放缓存，检查当前能力编号与请求随机数是否已出现过。
@@ -452,11 +464,11 @@ _auth_verify:
 
 .Lav_exit:
     mov     x0, sp
-    mov     x1, #528
+    mov     x1, #544
     bl      _secure_zero
     mov     x0, x26
 
-    add     sp, sp, #528
+    add     sp, sp, #544
     ldp     x27, x28, [sp, #64]
     ldp     x25, x26, [sp, #48]
     ldp     x23, x24, [sp, #32]

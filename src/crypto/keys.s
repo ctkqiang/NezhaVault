@@ -7,25 +7,61 @@
 
 .text
 
-// 致命错误退出函数：先清零全部密钥材料，再以给定错误码终止进程。
+// 致命错误退出函数：清理暂存临时文件与监听套接字，清零全部密钥与敏感缓冲区后停机退出。
 // 审计失败或提交失败等不可继续状态通过该函数执行停机保护。
 .globl  _fatal_exit
 .p2align 2
 _fatal_exit:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
 
     mov     x19, x0
+    adrp    x0, _g_stage_flag@PAGE
+    add     x0, x0, _g_stage_flag@PAGEOFF
+    ldr     w1, [x0]
+    cbz     w1, .Lfe_no_tmp
+    str     wzr, [x0]
+    adrp    x0, _g_tmp_path@PAGE
+    add     x0, x0, _g_tmp_path@PAGEOFF
+    SYS     SYS_unlink
+
+.Lfe_no_tmp:
+    adrp    x0, _g_listen_fd@PAGE
+    add     x0, x0, _g_listen_fd@PAGEOFF
+    ldrsw   x1, [x0]
+    cmp     x1, #0
+    b.lt    .Lfe_no_sock
+    mov     w2, #-1
+    str     w2, [x0]
+    mov     x0, x1
+    SYS     SYS_close
+    adrp    x0, _g_socket_path@PAGE
+    add     x0, x0, _g_socket_path@PAGEOFF
+    SYS     SYS_unlink
+
+.Lfe_no_sock:
+    adrp    x0, _g_audit_fd@PAGE
+    add     x0, x0, _g_audit_fd@PAGEOFF
+    ldrsw   x1, [x0]
+    cmp     x1, #0
+    b.lt    .Lfe_no_audit
+    mov     w2, #-1
+    str     w2, [x0]
+    mov     x0, x1
+    SYS     SYS_close
+
+.Lfe_no_audit:
     bl      _zero_key_material
     mov     w0, w19
     SYS     SYS_exit
 
-// 安全清零全部会话密钥与口令相关材料。
-// 覆盖口令派生密钥、主密钥、包裹密钥、审计密钥、元数据密钥、pepper
-// 明文与密文以及口令缓冲区。
+// 安全清零全部会话密钥、口令以及敏感临时与备份缓冲区。
+// 覆盖派生密钥、pepper、口令、校验值、明文暂存、响应体、行缓冲与状态快照缓冲区。
 .globl  _zero_key_material
 .p2align 2
 _zero_key_material:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
 
     adrp    x0, _g_k_pw@PAGE
     add     x0, x0, _g_k_pw@PAGEOFF
@@ -63,6 +99,18 @@ _zero_key_material:
     add     x0, x0, _g_pepper_tag@PAGEOFF
     mov     x1, #16
     bl      _secure_zero
+    adrp    x0, _g_verifier@PAGE
+    add     x0, x0, _g_verifier@PAGEOFF
+    mov     x1, #32
+    bl      _secure_zero
+    adrp    x0, _g_master_fp@PAGE
+    add     x0, x0, _g_master_fp@PAGEOFF
+    mov     x1, #32
+    bl      _secure_zero
+    adrp    x0, _g_meta_mac_val@PAGE
+    add     x0, x0, _g_meta_mac_val@PAGEOFF
+    mov     x1, #32
+    bl      _secure_zero
     adrp    x0, _g_passphrase@PAGE
     add     x0, x0, _g_passphrase@PAGEOFF
     mov     x1, #256
@@ -70,6 +118,22 @@ _zero_key_material:
     adrp    x0, _g_pass_len@PAGE
     add     x0, x0, _g_pass_len@PAGEOFF
     str     xzr, [x0]
+    adrp    x0, _g_secret_tmp@PAGE
+    add     x0, x0, _g_secret_tmp@PAGEOFF
+    mov     x1, #MAX_VALUE
+    bl      _secure_zero
+    adrp    x0, _g_resp_body@PAGE
+    add     x0, x0, _g_resp_body@PAGEOFF
+    mov     x1, #MAX_FRAME
+    bl      _secure_zero
+    adrp    x0, _g_linebuf@PAGE
+    add     x0, x0, _g_linebuf@PAGEOFF
+    mov     x1, #16384
+    bl      _secure_zero
+    adrp    x0, _g_state_backup@PAGE
+    add     x0, x0, _g_state_backup@PAGEOFF
+    ldr     x1, =4235264
+    bl      _secure_zero
 
     ldp     x29, x30, [sp], #16
     ret
@@ -296,7 +360,7 @@ _read_passphrase:
     add     x0, x0, s_prompt_pw@PAGEOFF
     adrp    x1, _g_passphrase@PAGE
     add     x1, x1, _g_passphrase@PAGEOFF
-    mov     x2, #MAX_PASS
+    mov     x2, #(MAX_PASS + 1)
     mov     x3, #2
     bl      _readpassphrase
     cbz     x0, .Lrp_fail
@@ -309,12 +373,12 @@ _read_passphrase:
     adrp    x1, _g_pass_len@PAGE
     add     x1, x1, _g_pass_len@PAGEOFF
     str     x21, [x1]
-    cbz     x19, .Lrp_ok
-    sub     sp, sp, #128
+    cbz     w19, .Lrp_ok
+    sub     sp, sp, #144
     adrp    x0, s_prompt_confirm@PAGE
     add     x0, x0, s_prompt_confirm@PAGEOFF
     mov     x1, sp
-    mov     x2, #MAX_PASS
+    mov     x2, #(MAX_PASS + 1)
     mov     x3, #2
     bl      _readpassphrase
     cbz     x0, .Lrp_confirm_fail
@@ -331,22 +395,29 @@ _read_passphrase:
 
 .Lrp_confirm_fail:
     mov     x0, sp
-    mov     x1, #128
+    mov     x1, #144
     bl      _secure_zero
-    add     sp, sp, #128
+    add     sp, sp, #144
     b       .Lrp_fail
 
 .Lrp_confirm_ok:
     mov     x0, sp
-    mov     x1, #128
+    mov     x1, #144
     bl      _secure_zero
-    add     sp, sp, #128
+    add     sp, sp, #144
 
 .Lrp_ok:
     mov     x0, #0
     b       .Lrp_ret
 
 .Lrp_fail:
+    adrp    x0, _g_passphrase@PAGE
+    add     x0, x0, _g_passphrase@PAGEOFF
+    mov     x1, #256
+    bl      _secure_zero
+    adrp    x0, _g_pass_len@PAGE
+    add     x0, x0, _g_pass_len@PAGEOFF
+    str     xzr, [x0]
     mov     x0, #-1
 
 .Lrp_ret:

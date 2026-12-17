@@ -26,6 +26,13 @@ _parse_line:
     mov     x22, x3
     mov     x23, x4
 
+    // meta.mac 之后不允许出现任何行
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w0, [x0]
+    tst     w0, #0x400
+    b.ne    .Lpl_bad
+
     mov     x0, x19
     mov     x1, x20
     adrp    x2, s_p_format@PAGE
@@ -33,6 +40,13 @@ _parse_line:
     mov     x3, #6
     bl      _field_eq
     cbz     x0, .Lpl_try_vault
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x001
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x001
+    str     w1, [x0]
     cmp     x22, #13
     b.ne    .Lpl_bad
     mov     x0, x21
@@ -52,6 +66,13 @@ _parse_line:
     mov     x3, #5
     bl      _field_eq
     cbz     x0, .Lpl_try_kdf
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x002
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x002
+    str     w1, [x0]
     mov     x0, x21
     mov     x1, x22
     mov     x2, #1
@@ -80,6 +101,13 @@ _parse_line:
     mov     x3, #3
     bl      _field_eq
     cbz     x0, .Lpl_try_iter
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x004
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x004
+    str     w1, [x0]
     cmp     x22, #15
     b.ne    .Lpl_bad
     mov     x0, x21
@@ -98,6 +126,13 @@ _parse_line:
     mov     x3, #4
     bl      _field_eq
     cbz     x0, .Lpl_try_salt
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x008
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x008
+    str     w1, [x0]
     sub     sp, sp, #16
     mov     x0, x21
     mov     x1, x22
@@ -124,6 +159,13 @@ _parse_line:
     mov     x3, #4
     bl      _field_eq
     cbz     x0, .Lpl_try_verifier
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x010
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x010
+    str     w1, [x0]
     adrp    x0, _g_salt@PAGE
     add     x0, x0, _g_salt@PAGEOFF
     mov     x1, x21
@@ -141,6 +183,13 @@ _parse_line:
     mov     x3, #8
     bl      _field_eq
     cbz     x0, .Lpl_try_masterfp
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x020
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x020
+    str     w1, [x0]
     adrp    x0, _g_verifier@PAGE
     add     x0, x0, _g_verifier@PAGEOFF
     mov     x1, x21
@@ -158,6 +207,13 @@ _parse_line:
     mov     x3, #9
     bl      _field_eq
     cbz     x0, .Lpl_try_pepnonce
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x040
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x040
+    str     w1, [x0]
     adrp    x0, _g_master_fp@PAGE
     add     x0, x0, _g_master_fp@PAGEOFF
     mov     x1, x21
@@ -175,6 +231,13 @@ _parse_line:
     mov     x3, #12
     bl      _field_eq
     cbz     x0, .Lpl_try_pepct
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x080
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x080
+    str     w1, [x0]
     adrp    x0, _g_pepper_nonce@PAGE
     add     x0, x0, _g_pepper_nonce@PAGEOFF
     mov     x1, x21
@@ -192,6 +255,13 @@ _parse_line:
     mov     x3, #9
     bl      _field_eq
     cbz     x0, .Lpl_try_peptag
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x100
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x100
+    str     w1, [x0]
     adrp    x0, _g_pepper_ct@PAGE
     add     x0, x0, _g_pepper_ct@PAGEOFF
     mov     x1, x21
@@ -209,6 +279,13 @@ _parse_line:
     mov     x3, #10
     bl      _field_eq
     cbz     x0, .Lpl_try_metamac
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x200
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x200
+    str     w1, [x0]
     adrp    x0, _g_pepper_tag@PAGE
     add     x0, x0, _g_pepper_tag@PAGEOFF
     mov     x1, x21
@@ -226,6 +303,13 @@ _parse_line:
     mov     x3, #8
     bl      _field_eq
     cbz     x0, .Lpl_try_secret
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w1, [x0]
+    tst     w1, #0x400
+    b.ne    .Lpl_bad
+    orr     w1, w1, #0x400
+    str     w1, [x0]
     adrp    x0, _g_meta_mac_val@PAGE
     add     x0, x0, _g_meta_mac_val@PAGEOFF
     mov     x1, x21
@@ -301,6 +385,9 @@ _store_parse:
     mov     x26, x0
     mov     x19, x0
     add     x20, x0, x1
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    str     wzr, [x0]
     adrp    x0, _g_meta_line_off@PAGE
     add     x0, x0, _g_meta_line_off@PAGEOFF
     str     xzr, [x0]
@@ -310,6 +397,30 @@ _store_parse:
     adrp    x0, _g_iterations@PAGE
     add     x0, x0, _g_iterations@PAGEOFF
     str     wzr, [x0]
+    adrp    x0, _g_salt@PAGE
+    add     x0, x0, _g_salt@PAGEOFF
+    mov     x1, #32
+    bl      _secure_zero
+    adrp    x0, _g_verifier@PAGE
+    add     x0, x0, _g_verifier@PAGEOFF
+    mov     x1, #32
+    bl      _secure_zero
+    adrp    x0, _g_master_fp@PAGE
+    add     x0, x0, _g_master_fp@PAGEOFF
+    mov     x1, #32
+    bl      _secure_zero
+    adrp    x0, _g_pepper_nonce@PAGE
+    add     x0, x0, _g_pepper_nonce@PAGEOFF
+    mov     x1, #12
+    bl      _secure_zero
+    adrp    x0, _g_pepper_ct@PAGE
+    add     x0, x0, _g_pepper_ct@PAGEOFF
+    mov     x1, #32
+    bl      _secure_zero
+    adrp    x0, _g_pepper_tag@PAGE
+    add     x0, x0, _g_pepper_tag@PAGEOFF
+    mov     x1, #16
+    bl      _secure_zero
     bl      _state_clear
 
 .Lstp_loop:
@@ -357,6 +468,11 @@ _store_parse:
     b       .Lstp_loop
 
 .Lstp_done:
+    adrp    x0, s_hdr_mask@PAGE
+    add     x0, x0, s_hdr_mask@PAGEOFF
+    ldr     w0, [x0]
+    cmp     w0, #0x7ff
+    b.ne    .Lstp_bad
     adrp    x0, _g_meta_line_off@PAGE
     add     x0, x0, _g_meta_line_off@PAGEOFF
     ldr     x0, [x0]
@@ -370,6 +486,7 @@ _store_parse:
     ldr     w0, [x0]
     cbz     w0, .Lstp_bad
     bl      _state_normalize
+    cbnz    x0, .Lstp_bad
     mov     x0, #0
     b       .Lstp_ret
 
@@ -426,12 +543,14 @@ _store_verify_mac:
     ldp     x29, x30, [sp], #16
     ret
 
-// 根据版本状态重新计算每个秘密的活跃版本号。
-// 加载存储后版本状态来自文本解析，归一化步骤保证默认读取逻辑能够找到唯一活跃版本。
+// 根据版本状态重新计算每个秘密的活跃版本号，并校验存储不变量。
+// 校验每个已用秘密不存在稀疏空版本与多个活跃版本，且每个已用能力具备合法类型、状态与权限位。
+// 合法返回 0，违背不变量返回 -1。
 .globl  _state_normalize
 .p2align 2
 _state_normalize:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
@@ -440,12 +559,16 @@ _state_normalize:
 
 .Lsn_sec_loop:
     cmp     x19, #MAX_SECRETS
-    b.hs    .Lsn_done
+    b.hs    .Lsn_caps
     mov     x0, x19
     bl      _secret_ptr
     mov     x20, x0
     ldr     w1, [x20, SEC_USED]
     cbz     w1, .Lsn_sec_next
+    ldr     w0, [x20, SEC_VCOUNT]
+    cbz     w0, .Lsn_bad
+    cmp     w0, #MAX_VERSIONS
+    b.hi    .Lsn_bad
     str     wzr, [x20, SEC_ACTIVE]
     mov     x21, #1
 
@@ -459,7 +582,13 @@ _state_normalize:
     mov     x22, x0
     ldr     w0, [x22, V_STATE]
     cmp     w0, #ST_ACTIVE
+    b.lo    .Lsn_bad
+    cmp     w0, #ST_DESTROYED
+    b.hi    .Lsn_bad
+    cmp     w0, #ST_ACTIVE
     b.ne    .Lsn_ver_next
+    ldr     w1, [x20, SEC_ACTIVE]
+    cbnz    w1, .Lsn_bad
     str     w21, [x20, SEC_ACTIVE]
 
 .Lsn_ver_next:
@@ -469,6 +598,45 @@ _state_normalize:
 .Lsn_sec_next:
     add     x19, x19, #1
     b       .Lsn_sec_loop
+
+.Lsn_caps:
+    mov     x19, #0
+
+.Lsn_cap_loop:
+    cmp     x19, #MAX_CAPS
+    b.hs    .Lsn_ok
+    mov     x0, x19
+    bl      _cap_ptr
+    mov     x20, x0
+    ldr     w1, [x20, CAP_USED]
+    cbz     w1, .Lsn_cap_next
+    ldr     w0, [x20, CAP_KIND]
+    cmp     w0, #CAP_KIND_DEV
+    b.eq    .Lsn_ck_ok
+    cmp     w0, #CAP_KIND_ADMIN
+    b.ne    .Lsn_bad
+
+.Lsn_ck_ok:
+    ldr     w0, [x20, CAP_STATE]
+    cmp     w0, #CAP_ST_ACTIVE
+    b.eq    .Lsn_cs_ok
+    cmp     w0, #CAP_ST_REVOKED
+    b.ne    .Lsn_bad
+
+.Lsn_cs_ok:
+    ldr     w0, [x20, CAP_SCOPES]
+    cbz     w0, .Lsn_bad
+
+.Lsn_cap_next:
+    add     x19, x19, #1
+    b       .Lsn_cap_loop
+
+.Lsn_ok:
+    mov     x0, #0
+    b       .Lsn_done
+
+.Lsn_bad:
+    mov     x0, #-1
 
 .Lsn_done:
     ldp     x23, x24, [sp, #32]
@@ -488,7 +656,7 @@ _store_map_file:
 
     adrp    x0, _g_store_path@PAGE
     add     x0, x0, _g_store_path@PAGEOFF
-    mov     x1, #O_RDONLY
+    mov     x1, #(O_RDONLY|O_NOFOLLOW)
     mov     x2, #0
     SYS     SYS_open
     cmp     x0, #0
@@ -499,7 +667,8 @@ _store_map_file:
     mov     x2, #2
     SYS     SYS_lseek
     cmp     x0, #0
-    b.le    .Lsmf_bad
+    b.lt    .Lsmf_bad
+    cbz     x0, .Lsmf_empty
     mov     x20, x0
     mov     x0, #0
     mov     x1, x20
@@ -516,6 +685,9 @@ _store_map_file:
     mov     x0, x21
     mov     x1, x20
     b       .Lsmf_ret
+
+.Lsmf_empty:
+    mov     x0, #-EINVAL
 
 .Lsmf_bad:
     mov     x20, x0
@@ -548,4 +720,9 @@ s_p_peptag:   .ascii "pepper_tag"
 s_p_metamac:  .ascii "meta.mac"
 s_p_secret:   .ascii "secret."
 s_p_cap:      .ascii "cap."
+
+.section __DATA,__data
+.p2align 2
+
+s_hdr_mask:   .long 0
 s_hdr_kdfval: .ascii "pbkdf2-hmac-sm3"

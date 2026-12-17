@@ -59,7 +59,7 @@
 | 默认 `GET` 但不存在活跃版本 | `E_EXPLICIT_REQUIRED` |
 | 目标版本已吊销 | `E_REVOKED` |
 | 目标版本已销毁 | `E_DESTROYED` |
-| 对已弃用/已吊销/已销毁版本执行 `DEPRECATE` | `E_STATE`（对应终态分别返回 `E_REVOKED`/`E_DESTROYED`） |
+| 对已弃用版本执行 `DEPRECATE` | `E_STATE` |
 | 对已吊销版本执行 `DEPRECATE` | `E_REVOKED` |
 | 对已销毁版本执行 `DEPRECATE` | `E_DESTROYED` |
 | 对已吊销版本执行 `ACTIVATE` | `E_REVOKED` |

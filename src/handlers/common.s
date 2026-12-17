@@ -320,6 +320,8 @@ _decrypt_secret_value:
     cbnz    x0, .Ldsv_fail
     ldrh    w26, [x21, V_CTLEN]
     cbz     w26, .Ldsv_fail
+    cmp     w26, #MAX_VALUE
+    b.hi    .Ldsv_fail
     add     x0, sp, #32
     adrp    x1, _s_secaad@PAGE
     add     x1, x1, _s_secaad@PAGEOFF

@@ -22,12 +22,21 @@ _op_cap_issue:
     stp     x27, x28, [sp, #64]
     sub     sp, sp, #64
 
+    // 仅允许管理员能力签发新能力，防止持有 SCOPE_CAP_MANAGE 的开发者能力越权提权。
+    adrp    x0, _g_auth_cap_idx@PAGE
+    add     x0, x0, _g_auth_cap_idx@PAGEOFF
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    .Lci_scope
+    bl      _cap_ptr
+    ldr     w0, [x0, CAP_KIND]
+    cmp     w0, #CAP_KIND_ADMIN
+    b.ne    .Lci_scope
+
     adrp    x19, _g_req@PAGE
     add     x19, x19, _g_req@PAGEOFF
     ldr     x0, [x19, R_DEV]
     cbz     x0, .Lci_bad
-    ldr     w0, [x19, R_DEV_LEN]
-    mov     x23, x0
     ldr     w0, [x19, R_SCOPES_PRESENT]
     cbz     w0, .Lci_bad
     ldr     w24, [x19, R_SCOPES]
@@ -45,6 +54,7 @@ _op_cap_issue:
     b.ls    .Lci_bad
 
 .Lci_exp_ok:
+    bl      _state_backup
     bl      _alloc_cap
     cmp     x0, #0
     b.lt    .Lci_limit
@@ -52,12 +62,6 @@ _op_cap_issue:
     mov     x0, x20
     bl      _cap_ptr
     mov     x21, x0
-    bl      _state_backup
-    mov     x0, x21
-    mov     x1, #CAP_SIZE
-    bl      _secure_zero
-    mov     w0, #1
-    str     w0, [x21, CAP_USED]
     mov     x0, sp
     bl      _cap_generate_id
     cbnz    x0, .Lci_fail_internal
@@ -81,7 +85,7 @@ _op_cap_issue:
     mov     w0, #CAP_ST_ACTIVE
     str     w0, [x21, CAP_STATE]
     add     x0, x21, CAP_PREFIX
-    mov     x1, #MAX_PREFIX
+    mov     x1, #72
     bl      _secure_zero
     ldr     w0, [x19, R_PREFIX_PRESENT]
     cbz     w0, .Lci_prefix_ok
@@ -159,6 +163,11 @@ _op_cap_issue:
 
 .Lci_fail_stage:
     mov     w22, w0
+    add     x0, sp, #16
+    mov     x1, #32
+    bl      _secure_zero
+    mov     w0, w22
+    b       .Lci_ret
 
 .Lci_fail_restore:
     bl      _state_restore
@@ -166,6 +175,10 @@ _op_cap_issue:
     mov     x1, #32
     bl      _secure_zero
     mov     w0, w22
+    b       .Lci_ret
+
+.Lci_scope:
+    mov     x0, #E_SCOPE
     b       .Lci_ret
 
 .Lci_bad:
@@ -267,6 +280,8 @@ _op_cap_list:
 
 .Lcl_emit_match:
     bl      _tlv_open_record
+    cmp     x0, #0
+    b.lt    .Lcl_ok
     mov     x20, x0
     mov     x0, x26
     bl      _put_cap_meta
@@ -295,9 +310,9 @@ _op_cap_list:
 .p2align 2
 _op_cap_inspect:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-32]!
 
-    mov     x19, x0
     adrp    x0, _g_req@PAGE
     add     x0, x0, _g_req@PAGEOFF
     mov     x19, x0
@@ -340,6 +355,17 @@ _op_cap_revoke:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
 
+    // 仅允许管理员能力吊销能力。
+    adrp    x0, _g_auth_cap_idx@PAGE
+    add     x0, x0, _g_auth_cap_idx@PAGEOFF
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    .Lcrv_scope
+    bl      _cap_ptr
+    ldr     w0, [x0, CAP_KIND]
+    cmp     w0, #CAP_KIND_ADMIN
+    b.ne    .Lcrv_scope
+
     adrp    x0, _g_req@PAGE
     add     x0, x0, _g_req@PAGEOFF
     mov     x19, x0
@@ -379,6 +405,10 @@ _op_cap_revoke:
     mov     x0, #0
     b       .Lcrv_ret
 
+.Lcrv_scope:
+    mov     x0, #E_SCOPE
+    b       .Lcrv_ret
+
 .Lcrv_bad:
     mov     x0, #E_INVALID_ARG
     b       .Lcrv_ret
@@ -411,6 +441,17 @@ _op_cap_rotate:
     stp     x27, x28, [sp, #64]
     sub     sp, sp, #64
 
+    // 仅允许管理员能力轮换能力。
+    adrp    x0, _g_auth_cap_idx@PAGE
+    add     x0, x0, _g_auth_cap_idx@PAGEOFF
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    .Lcrot_scope
+    bl      _cap_ptr
+    ldr     w0, [x0, CAP_KIND]
+    cmp     w0, #CAP_KIND_ADMIN
+    b.ne    .Lcrot_scope
+
     adrp    x0, _g_req@PAGE
     add     x0, x0, _g_req@PAGEOFF
     mov     x19, x0
@@ -431,8 +472,8 @@ _op_cap_rotate:
     ldr     x24, [x23, CAP_EXPIRES]
     cbz     x24, .Lcrot_exp_ok
     bl      _now_sec
-    cmp     x24, x0
-    b.ls    .Lcrot_expired
+    cmp     x0, x24
+    b.hi    .Lcrot_expired
 
 .Lcrot_exp_ok:
     bl      _state_backup
@@ -474,7 +515,7 @@ _op_cap_rotate:
     mov     w0, #CAP_ST_ACTIVE
     str     w0, [x21, CAP_STATE]
     add     x0, x21, CAP_PREFIX
-    mov     x1, #MAX_PREFIX
+    mov     x1, #72
     bl      _secure_zero
     add     x0, x23, CAP_PREFIX
     bl      _strlen
@@ -507,10 +548,6 @@ _op_cap_rotate:
     add     x1, sp, #16
     mov     x2, #32
     bl      _tlv_put
-    mov     w0, #TAG_DEV_ID
-    add     x1, x21, CAP_DEV
-    mov     x2, #31
-
     add     x0, x21, CAP_DEV
     bl      _strlen
     mov     x2, x0
@@ -529,9 +566,6 @@ _op_cap_rotate:
     mov     w0, #TAG_CAP_KIND
     mov     w1, #CAP_KIND_DEV
     bl      _tlv_put_u8
-    mov     w0, #TAG_NAME_PREFIX
-    add     x1, x21, CAP_PREFIX
-    mov     x2, #31
     add     x0, x21, CAP_PREFIX
     bl      _strlen
     mov     x2, x0
@@ -557,6 +591,11 @@ _op_cap_rotate:
 
 .Lcrot_fail_stage:
     mov     w25, w0
+    add     x0, sp, #16
+    mov     x1, #32
+    bl      _secure_zero
+    mov     w0, w25
+    b       .Lcrot_ret
 
 .Lcrot_fail_restore:
     bl      _state_restore
@@ -569,6 +608,10 @@ _op_cap_rotate:
 .Lcrot_limit_restore:
     bl      _state_restore
     mov     x0, #E_LIMIT
+    b       .Lcrot_ret
+
+.Lcrot_scope:
+    mov     x0, #E_SCOPE
     b       .Lcrot_ret
 
 .Lcrot_bad:

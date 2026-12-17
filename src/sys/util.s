@@ -42,14 +42,14 @@ _memcpy:
 .globl  _memmove
 .p2align 2
 _memmove:
+    mov     x3, x0
     cmp     x0, x1
     b.lo    _memcpy
-    beq     .Lmm_done
-    add     x3, x1, x2
-    cmp     x0, x3
+    b.eq    .Lmm_done
+    sub     x4, x0, x1
+    cmp     x4, x2
     b.hs    _memcpy
 
-    mov     x3, x0
     add     x4, x0, x2
     add     x5, x1, x2
     cbz     x2, .Lmm_done
@@ -156,9 +156,7 @@ _str_eq_n:
 _be16_load:
     ldrb    w1, [x0]
     ldrb    w2, [x0, #1]
-    orr     w0, w1, w2, lsl #8
-    rev16   w0, w0
-    and     w0, w0, #0xffff
+    orr     w0, w2, w1, lsl #8
     ret
 
 // 读取大端序 32 位整数，通过字节反转适配小端寄存器。
@@ -357,7 +355,8 @@ _dec_to_u64:
     ret
 
 // 调用 gettimeofday 获取当前 Unix 秒级时间戳并返回。
-// 用于认证时间窗、能力过期时间以及秘密与审计记录时间戳。
+// Darwin AArch64 的 SYS_gettimeofday 接收三个参数 (tp, tzp, mach_abs_time)，
+// 必须把 x2 置零，避免内核向无关地址执行 copyout 写入或返回 EFAULT。
 .globl  _now_sec
 .p2align 2
 _now_sec:
@@ -366,10 +365,17 @@ _now_sec:
 
     mov     x0, sp
     mov     x1, #0
-    mov     x16, #SYS_gettimeofday
-    svc     #0x80
+    mov     x2, #0
+    SYS     SYS_gettimeofday
+    cmp     x0, #0
+    b.lt    .Lns_err
 
     ldr     x0, [sp]
+    add     sp, sp, #16
+    ret
+
+.Lns_err:
+    mov     x0, #0
     add     sp, sp, #16
     ret
 
@@ -400,6 +406,8 @@ _write_all:
 .Lwa_err:
     cmp     x0, #-EINTR
     b.eq    .Lwa_loop
+    cbnz    x0, .Lwa_ret
+    mov     x0, #-EIO
     b       .Lwa_ret
 
 .Lwa_ok:
@@ -411,12 +419,16 @@ _write_all:
     ret
 
 // 从指定文件描述符逐字节读取一行口令或配置。
-// 读取到换行或达到最大长度即停止，返回读取字节数或负 errno，不把换行写入缓冲区。
+// 读取到换行或 EOF 即停止，不把换行写入缓冲区，自动剥离末尾 \r；
+// 若输入超出最大长度则返回 -EINVAL 并清零已读字节，系统调用失败亦清零后返回负 errno。
 .globl  _read_line
 .p2align 2
 _read_line:
-    stp     x19, x20, [sp, #-32]!
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
+    sub     sp, sp, #16
 
     mov     x19, x0
     mov     x20, x1
@@ -424,32 +436,59 @@ _read_line:
     mov     x22, #0
 
 .Lrl_loop:
-    cmp     x22, x21
-    b.hs    .Lrl_done
     mov     x0, x19
-    add     x1, x20, x22
+    mov     x1, sp
     mov     x2, #1
     SYS     SYS_read
     cmp     x0, #0
     b.lt    .Lrl_err
     b.eq    .Lrl_done
-    ldrb    w4, [x20, x22]
+    ldrb    w4, [sp]
     cmp     w4, #'\n'
     b.eq    .Lrl_done
+    cmp     x22, x21
+    b.hs    .Lrl_overlong
+    strb    w4, [x20, x22]
     add     x22, x22, #1
     b       .Lrl_loop
+
+.Lrl_overlong:
+    mov     x0, x20
+    mov     x1, x22
+    bl      _secure_zero
+    strb    wzr, [sp]
+    mov     x0, #-EINVAL
+    b       .Lrl_ret
 
 .Lrl_err:
     cmp     x0, #-EINTR
     b.eq    .Lrl_loop
+    mov     x21, x0
+    mov     x0, x20
+    mov     x1, x22
+    bl      _secure_zero
+    strb    wzr, [sp]
+    mov     x0, x21
     b       .Lrl_ret
 
 .Lrl_done:
+    strb    wzr, [sp]
+    cbz     x22, .Lrl_out
+    sub     x4, x22, #1
+    ldrb    w5, [x20, x4]
+    cmp     w5, #'\r'
+    b.ne    .Lrl_out
+    strb    wzr, [x20, x4]
+    mov     x22, x4
+
+.Lrl_out:
     mov     x0, x22
 
 .Lrl_ret:
+    add     sp, sp, #16
     ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #32
+    ldp     x19, x20, [sp], #48
+    ldp     x29, x30, [sp], #16
     ret
 
 // 校验标识符字节串：长度位于指定范围，且只包含小写字母、数字、下划线或连字符。
@@ -496,7 +535,6 @@ _valid_ident:
 _valid_capid:
     cmp     x1, #16
     b.ne    .Lci_no
-    mov     x1, #16
 
 .Lci_loop:
     cbz     x1, .Lci_yes

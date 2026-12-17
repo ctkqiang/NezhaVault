@@ -128,17 +128,29 @@ _audit_append:
     bl      _hmac_hash
     adrp    x0, _g_audit_fd@PAGE
     add     x0, x0, _g_audit_fd@PAGEOFF
-    ldr     w0, [x0]
+    ldrsw   x27, [x0]
+    cmp     x27, #0
+    b.lt    .Laa_bad_fd
+    mov     x0, x27
+    mov     x1, #0
+    mov     x2, #2
+    SYS     SYS_lseek
+    cmp     x0, #0
+    b.lt    .Laa_fail
+    mov     x28, x0
+    mov     x0, x27
     mov     x1, x19
     mov     x2, x25
     bl      _write_all
-    cbnz    x0, .Laa_fail
-    adrp    x0, _g_audit_fd@PAGE
-    add     x0, x0, _g_audit_fd@PAGEOFF
-    ldr     w0, [x0]
+    cbnz    x0, .Laa_fail_trunc
+
+.Laa_fsync_retry:
+    mov     x0, x27
     SYS     SYS_fsync
+    cmp     x0, #-EINTR
+    b.eq    .Laa_fsync_retry
     cmp     x0, #0
-    b.lt    .Laa_fail
+    b.lt    .Laa_fail_trunc
     adrp    x0, _g_audit_seq@PAGE
     add     x0, x0, _g_audit_seq@PAGEOFF
     str     x20, [x0]
@@ -150,8 +162,19 @@ _audit_append:
     mov     x0, #0
     b       .Laa_ret
 
-// 审计写入或 fsync 失败时保持序号与链头不变。
+// 审计写入或 fsync 失败时回滚不完整尾部并保持序号与链头不变。
 // 错误以负值返回给请求调度器，由调度器执行停机保护并禁止发送未审计回复。
+
+.Laa_fail_trunc:
+    mov     x26, x0
+    mov     x0, x27
+    mov     x1, x28
+    SYS     SYS_ftruncate
+    mov     x0, x26
+    b       .Laa_fail
+
+.Laa_bad_fd:
+    mov     x0, #-EINVAL
 
 .Laa_fail:
 
@@ -215,6 +238,15 @@ _audit_verify_data:
     ldrb    w0, [x25, AUD_DEC]
     cmp     w0, #1
     b.hi    .Lavd_bad
+    ldrb    w1, [x25, AUD_REASON]
+    cbnz    w0, .Lavd_dec_deny
+    cbnz    w1, .Lavd_bad
+    b       .Lavd_dec_ok
+
+.Lavd_dec_deny:
+    cbz     w1, .Lavd_bad
+
+.Lavd_dec_ok:
     add     x0, x25, #AUD_SEQ
     bl      _be64_load
     cmp     x0, x24
@@ -222,9 +254,13 @@ _audit_verify_data:
     add     x0, x25, #AUD_NAMELEN
     bl      _be16_load
     mov     x27, x0
+    cmp     x27, #MAX_NAME
+    b.hi    .Lavd_bad
     add     x0, x25, #AUD_WHOLEN
     bl      _be16_load
     mov     x28, x0
+    cmp     x28, #120
+    b.hi    .Lavd_bad
     add     x0, x27, x28
     add     x0, x0, #AUD_HDR
     cmp     x0, x26
@@ -315,12 +351,17 @@ _audit_open_verify:
 
     adrp    x0, _g_audit_path@PAGE
     add     x0, x0, _g_audit_path@PAGEOFF
-    mov     x1, #(O_RDWR|O_CREAT|O_APPEND)
+    mov     x1, #(O_RDWR|O_CREAT|O_APPEND|O_NOFOLLOW)
     mov     x2, #0600
     SYS     SYS_open
     cmp     x0, #0
     b.lt    .Laov_bad
     mov     x19, x0
+    mov     x0, x19
+    mov     x1, #0600
+    SYS     SYS_fchmod
+    cmp     x0, #0
+    b.lt    .Laov_close_bad
     mov     x0, x19
     mov     x1, #0
     mov     x2, #2
@@ -347,54 +388,12 @@ _audit_open_verify:
     add     x3, x3, _g_audit_head@PAGEOFF
     bl      _audit_verify_data
     mov     x22, x0
+    ldr     x23, [sp]
     add     sp, sp, #16
     mov     x0, x21
     mov     x1, x20
     SYS     SYS_munmap
     cbnz    x22, .Laov_close_bad
-
-    mov     x0, x19
-    mov     x1, #0
-    mov     x2, #2
-    SYS     SYS_lseek
-    mov     x20, x0
-
-    mov     x0, #0
-    mov     x1, x20
-    mov     x2, #PROT_READ
-    mov     x3, #MAP_PRIVATE
-    mov     x4, x19
-    mov     x5, #0
-    SYS     SYS_mmap
-    cmp     x0, #0
-    b.lt    .Laov_close_bad
-    mov     x21, x0
-    mov     x22, #0
-    mov     x23, #0
-
-// 验证通过后按记录长度顺序扫描文件。
-// 累计已有记录总数作为当前审计序号，便于后续追加从正确序号继续。
-
-.Laov_count:
-    cmp     x22, x20
-    b.hs    .Laov_count_done
-    add     x0, x21, x22
-    add     x0, x0, #AUD_NAMELEN
-    bl      _be16_load
-    mov     x24, x0
-    add     x0, x21, x22
-    add     x0, x0, #AUD_WHOLEN
-    bl      _be16_load
-    add     x0, x0, x24
-    add     x0, x0, #AUD_HDR
-    add     x22, x22, x0
-    add     x23, x23, #1
-    b       .Laov_count
-
-.Laov_count_done:
-    mov     x0, x21
-    mov     x1, x20
-    SYS     SYS_munmap
     adrp    x0, _g_audit_seq@PAGE
     add     x0, x0, _g_audit_seq@PAGEOFF
     str     x23, [x0]
@@ -440,7 +439,9 @@ _audit_map:
 
     adrp    x0, _g_audit_fd@PAGE
     add     x0, x0, _g_audit_fd@PAGEOFF
-    ldr     w19, [x0]
+    ldrsw   x19, [x0]
+    cmp     x19, #0
+    b.lt    .Lam_bad
     mov     x0, x19
     mov     x1, #0
     mov     x2, #2
@@ -494,19 +495,30 @@ _audit_scan_seq:
 .Lasq_loop:
     cmp     x22, x20
     b.hs    .Lasq_none
+    sub     x0, x20, x22
+    cmp     x0, #AUD_HDR
+    b.lo    .Lasq_none
     add     x23, x19, x22
+    add     x0, x23, #AUD_NAMELEN
+    bl      _be16_load
+    mov     x24, x0
+    cmp     x24, #MAX_NAME
+    b.hi    .Lasq_none
+    add     x0, x23, #AUD_WHOLEN
+    bl      _be16_load
+    cmp     x0, #120
+    b.hi    .Lasq_none
+    add     x0, x0, x24
+    add     x0, x0, #AUD_HDR
+    sub     x1, x20, x22
+    cmp     x0, x1
+    b.hi    .Lasq_none
+    mov     x24, x0
     add     x0, x23, #AUD_SEQ
     bl      _be64_load
     cmp     x0, x21
     b.hs    .Lasq_found
-    add     x0, x23, #AUD_NAMELEN
-    bl      _be16_load
-    mov     x24, x0
-    add     x0, x23, #AUD_WHOLEN
-    bl      _be16_load
-    add     x0, x0, x24
-    add     x0, x0, #AUD_HDR
-    add     x22, x22, x0
+    add     x22, x22, x24
     b       .Lasq_loop
 
 .Lasq_found:

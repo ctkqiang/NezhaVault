@@ -13,10 +13,8 @@
 .globl  _start
 .p2align 2
 _start:
-    mov     x19, x0
-    mov     x20, x1
+    mov     x29, #0
     bl      _main
-    mov     w0, w0
     SYS     SYS_exit
 
 // 写入辅助函数的跳转入口。
@@ -96,10 +94,11 @@ _streq_arg:
     ret
 
 // 把源路径复制到目标缓冲区并追加结尾 NUL。
-// 路径长度超过 500 字节时返回 -1，用于保存存储路径与套接字路径。
+// 路径为空或长度超过 500 字节时返回 -1，用于保存存储路径与套接字路径。
 .p2align 2
 _copy_path:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
 
@@ -108,6 +107,7 @@ _copy_path:
     mov     x0, x20
     bl      _strlen
     mov     x21, x0
+    cbz     x21, .Lcp_bad
     cmp     x21, #500
     b.hi    .Lcp_bad
     mov     x0, x19
@@ -129,14 +129,16 @@ _copy_path:
     ret
 
 // 运行内置密码学自检向量。
-// 校验 SM3("abc")、FIPS AES-256 分组加密与 AES-256-GCM 已知标签，输出 selftest=ok
-// 或 selftest=fail。
+// 校验 SM3("abc")、SM3 64 字节标准向量、HMAC-SM3、FIPS AES-256 分组加密、
+// AES-256-GCM 空载荷标签及非空 AAD/明文加解密与篡改标签拒绝，输出 selftest=ok 或 selftest=fail。
 .p2align 2
 _cmd_selftest:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-32]!
     sub     sp, sp, #256
 
+    // 1. SM3("abc")
     mov     x0, sp
     adrp    x1, st_abc@PAGE
     add     x1, x1, st_abc@PAGEOFF
@@ -148,6 +150,37 @@ _cmd_selftest:
     mov     x2, #32
     bl      _ct_equal
     cbz     x0, .Lst_fail
+
+    // 2. SM3("abcd" * 16) -- GM/T 0004-2012 附录 A.2 64 字节向量
+    mov     x0, sp
+    adrp    x1, st_sm3_64_in@PAGE
+    add     x1, x1, st_sm3_64_in@PAGEOFF
+    mov     x2, #64
+    bl      _sm3_hash
+    mov     x0, sp
+    adrp    x1, st_sm3_64_exp@PAGE
+    add     x1, x1, st_sm3_64_exp@PAGEOFF
+    mov     x2, #32
+    bl      _ct_equal
+    cbz     x0, .Lst_fail
+
+    // 3. HMAC-SM3("key", "The quick brown fox jumps over the lazy dog")
+    mov     x0, sp
+    adrp    x1, st_hmac_key@PAGE
+    add     x1, x1, st_hmac_key@PAGEOFF
+    mov     x2, #3
+    adrp    x3, st_hmac_msg@PAGE
+    add     x3, x3, st_hmac_msg@PAGEOFF
+    mov     x4, #43
+    bl      _hmac_hash
+    mov     x0, sp
+    adrp    x1, st_hmac_exp@PAGE
+    add     x1, x1, st_hmac_exp@PAGEOFF
+    mov     x2, #32
+    bl      _ct_equal
+    cbz     x0, .Lst_fail
+
+    // 4. FIPS-197 AES-256 分组加密
     adrp    x0, st_aes_key@PAGE
     add     x0, x0, st_aes_key@PAGEOFF
     adrp    x1, st_aes_pt@PAGE
@@ -160,6 +193,8 @@ _cmd_selftest:
     mov     x2, #16
     bl      _ct_equal
     cbz     x0, .Lst_fail
+
+    // 5. NIST SP 800-38D AES-256-GCM 空明文/空 AAD 标签
     adrp    x0, st_zero32@PAGE
     add     x0, x0, st_zero32@PAGEOFF
     adrp    x1, st_zero12@PAGE
@@ -170,17 +205,86 @@ _cmd_selftest:
     mov     x4, x2
     mov     x5, #0
     add     x6, sp, #64
-    add     x7, sp, #80
+    add     x7, sp, #96
     bl      _aes_gcm_encrypt_key
-    add     x0, sp, #80
+    cbnz    x0, .Lst_fail
+    add     x0, sp, #96
     adrp    x1, st_gcm_tag@PAGE
     add     x1, x1, st_gcm_tag@PAGEOFF
     mov     x2, #16
     bl      _ct_equal
     cbz     x0, .Lst_fail
+
+    // 6. AES-256-GCM 非空 AAD (18B) + 非空明文 (21B) 加密（覆盖 CTR 与 GHASH）
+    adrp    x0, st_aes_key@PAGE
+    add     x0, x0, st_aes_key@PAGEOFF
+    adrp    x1, st_aes_key@PAGE
+    add     x1, x1, st_aes_key@PAGEOFF
+    adrp    x2, st_gcm_aad@PAGE
+    add     x2, x2, st_gcm_aad@PAGEOFF
+    mov     x3, #18
+    adrp    x4, st_gcm_pt@PAGE
+    add     x4, x4, st_gcm_pt@PAGEOFF
+    mov     x5, #21
+    add     x6, sp, #64
+    add     x7, sp, #96
+    bl      _aes_gcm_encrypt_key
+    cbnz    x0, .Lst_fail
+    add     x0, sp, #64
+    adrp    x1, st_gcm_ct_exp@PAGE
+    add     x1, x1, st_gcm_ct_exp@PAGEOFF
+    mov     x2, #21
+    bl      _ct_equal
+    cbz     x0, .Lst_fail
+    add     x0, sp, #96
+    adrp    x1, st_gcm_tag_exp@PAGE
+    add     x1, x1, st_gcm_tag_exp@PAGEOFF
+    mov     x2, #16
+    bl      _ct_equal
+    cbz     x0, .Lst_fail
+
+    // 7. AES-256-GCM 解密往返与篡改标签拒绝
+    adrp    x0, st_aes_key@PAGE
+    add     x0, x0, st_aes_key@PAGEOFF
+    adrp    x1, st_aes_key@PAGE
+    add     x1, x1, st_aes_key@PAGEOFF
+    adrp    x2, st_gcm_aad@PAGE
+    add     x2, x2, st_gcm_aad@PAGEOFF
+    mov     x3, #18
+    add     x4, sp, #64
+    mov     x5, #21
+    add     x6, sp, #112
+    add     x7, sp, #96
+    bl      _aes_gcm_decrypt_key
+    cbnz    x0, .Lst_fail
+    add     x0, sp, #112
+    adrp    x1, st_gcm_pt@PAGE
+    add     x1, x1, st_gcm_pt@PAGEOFF
+    mov     x2, #21
+    bl      _ct_equal
+    cbz     x0, .Lst_fail
+
+    // 篡改标签最后 1 位，解密必须返回非零错误
+    ldrb    w0, [sp, #111]
+    eor     w0, w0, #1
+    strb    w0, [sp, #111]
+    adrp    x0, st_aes_key@PAGE
+    add     x0, x0, st_aes_key@PAGEOFF
+    adrp    x1, st_aes_key@PAGE
+    add     x1, x1, st_aes_key@PAGEOFF
+    adrp    x2, st_gcm_aad@PAGE
+    add     x2, x2, st_gcm_aad@PAGEOFF
+    mov     x3, #18
+    add     x4, sp, #64
+    mov     x5, #21
+    add     x6, sp, #112
+    add     x7, sp, #96
+    bl      _aes_gcm_decrypt_key
+    cbz     x0, .Lst_fail
+
     adrp    x0, s_selftest_ok@PAGE
     add     x0, x0, s_selftest_ok@PAGEOFF
-    mov     x1, #12
+    mov     x1, #LEN_SELFTEST_OK
     bl      _print1
     mov     x0, #0
     b       .Lst_ret
@@ -188,11 +292,16 @@ _cmd_selftest:
 .Lst_fail:
     adrp    x0, s_selftest_fail@PAGE
     add     x0, x0, s_selftest_fail@PAGEOFF
-    mov     x1, #14
+    mov     x1, #LEN_SELFTEST_FAIL
     bl      _print1
     mov     x0, #1
 
 .Lst_ret:
+    mov     x19, x0
+    mov     x0, sp
+    mov     x1, #256
+    bl      _secure_zero
+    mov     x0, x19
     add     sp, sp, #256
     ldp     x19, x20, [sp], #32
     ldp     x29, x30, [sp], #16
@@ -266,6 +375,11 @@ _main:
     cmp     x21, x19
     b.hs    .Lmain_usage
     ldr     x23, [x20, x21, lsl #3]
+    mov     x0, x23
+    bl      _strlen
+    cbz     x0, .Lmain_usage
+    cmp     x0, #103
+    b.hi    .Lmain_usage
     adrp    x0, _g_socket_path@PAGE
     add     x0, x0, _g_socket_path@PAGEOFF
     mov     x1, x23
@@ -285,8 +399,9 @@ _main:
     ldr     x23, [x20, x21, lsl #3]
     mov     x0, x23
     bl      _strlen
-    mov     x1, x0
+    mov     x24, x0
     mov     x0, x23
+    mov     x1, x24
     mov     x2, #1
     mov     x3, #63
     bl      _valid_ident
@@ -295,15 +410,10 @@ _main:
     add     x0, x0, _g_vault_id@PAGEOFF
     mov     x1, #64
     bl      _secure_zero
-    mov     x0, x23
-    bl      _strlen
-    mov     x24, x0
-    mov     x0, x23
-    bl      _strlen
-    mov     x2, x0
     adrp    x0, _g_vault_id@PAGE
     add     x0, x0, _g_vault_id@PAGEOFF
     mov     x1, x23
+    mov     x2, x24
     bl      _memcpy
     adrp    x0, _g_vault_id_len@PAGE
     add     x0, x0, _g_vault_id_len@PAGEOFF
@@ -360,6 +470,9 @@ _main:
     ldr     x24, [sp]
     add     sp, sp, #16
     cbnz    x0, .Lmain_usage
+    mov     x0, #65535
+    cmp     x24, x0
+    b.hi    .Lmain_usage
     adrp    x0, _g_pass_fd@PAGE
     add     x0, x0, _g_pass_fd@PAGEOFF
     str     w24, [x0]
@@ -403,7 +516,7 @@ _main:
 .Lmain_usage:
     adrp    x0, s_usage@PAGE
     add     x0, x0, s_usage@PAGEOFF
-    mov     x1, #96
+    mov     x1, #LEN_USAGE
     bl      _print2
     mov     x0, #1
 
@@ -432,16 +545,28 @@ s_opt_vault:     .asciz "--vault"
 s_opt_iter:      .asciz "--iterations"
 s_opt_passfd:    .asciz "--passphrase-fd"
 s_selftest_ok:   .ascii "selftest=ok\n"
+.equ LEN_SELFTEST_OK, . - s_selftest_ok
 s_selftest_fail: .ascii "selftest=fail\n"
+.equ LEN_SELFTEST_FAIL, . - s_selftest_fail
 s_usage:         .ascii "usage: nezha-vault init|serve|selftest [--store P] [--socket P] [--vault V] [--iterations N] [--passphrase-fd FD]\n"
+.equ LEN_USAGE, . - s_usage
 
 .align 4
 
 st_abc:          .ascii "abc"
 st_sm3_abc:      .byte 0x66,0xc7,0xf0,0xf4,0x62,0xee,0xed,0xd9,0xd1,0xf2,0xd4,0x6b,0xdc,0x10,0xe4,0xe2,0x41,0x67,0xc4,0x87,0x5c,0xf2,0xf7,0xa2,0x29,0x7d,0xa0,0x2b,0x8f,0x4b,0xa8,0xe0
+st_sm3_64_in:    .ascii "abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd"
+st_sm3_64_exp:   .byte 0xde,0xbe,0x9f,0xf9,0x22,0x75,0xb8,0xa1,0x38,0x60,0x48,0x89,0xc1,0x8e,0x5a,0x4d,0x6f,0xdb,0x70,0xe5,0x38,0x7e,0x57,0x65,0x29,0x3d,0xcb,0xa3,0x9c,0x0c,0x57,0x32
+st_hmac_key:     .ascii "key"
+st_hmac_msg:     .ascii "The quick brown fox jumps over the lazy dog"
+st_hmac_exp:     .byte 0xbd,0x4a,0x34,0x07,0x78,0x88,0x16,0x2b,0x21,0x06,0x45,0xb8,0xeb,0xf7,0x4b,0x9a,0xf3,0x57,0x30,0x37,0x89,0x35,0x7a,0x27,0xc7,0xfc,0x45,0x72,0x44,0xeb,0xd3,0x98
 st_aes_key:      .byte 0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0a,0x0b,0x0c,0x0d,0x0e,0x0f,0x10,0x11,0x12,0x13,0x14,0x15,0x16,0x17,0x18,0x19,0x1a,0x1b,0x1c,0x1d,0x1e,0x1f
 st_aes_pt:       .byte 0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff
 st_aes_ct:       .byte 0x8e,0xa2,0xb7,0xca,0x51,0x67,0x45,0xbf,0xea,0xfc,0x49,0x90,0x4b,0x49,0x60,0x89
 st_zero32:       .space 32, 0
 st_zero12:       .space 12, 0
 st_gcm_tag:      .byte 0x53,0x0f,0x8a,0xfb,0xc7,0x45,0x36,0xb9,0xa9,0x63,0xb4,0xf1,0xc4,0xcb,0x73,0x8b
+st_gcm_aad:      .ascii "nezha-selftest-aad"
+st_gcm_pt:       .ascii "nezha-vault-gcm-check"
+st_gcm_ct_exp:   .byte 0x29,0x67,0xac,0x73,0xa4,0xc8,0xb4,0x7a,0xf8,0x2d,0xe3,0xa6,0xd6,0x8a,0x15,0x40,0xe0,0xbe,0xe2,0x57,0x9b
+st_gcm_tag_exp:  .byte 0x8f,0xcc,0xd0,0xd0,0x4c,0x62,0x65,0xf8,0xc2,0xf7,0x15,0x86,0x6b,0x0f,0x0d,0xfe

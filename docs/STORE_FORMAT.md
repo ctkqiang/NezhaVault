@@ -189,6 +189,13 @@ master_fp=7beec0e4c763a1515fce744b007fd5bd03d9432696c896a64bb4735d4f8686b6
 pepper_nonce=55f52cf81800755b9c395b76
 pepper_ct=fd9484d3a70f63e7584a2088a793e8c88df11404f1c2a8461399c40310864e92
 pepper_tag=0879fef70e5f5d8a57c6ee18f5039ade
+secret.api_key.v1.state=active
+secret.api_key.v1.created=1797434100
+secret.api_key.v1.changed=1797434100
+secret.api_key.v1.last4=31323334
+secret.api_key.v1.sm3=31fb1d128d305e8081c154fdd068dd36e3d91fb6f32148bb665cc4044db31258
+secret.api_key.v1.value=<hex of nonce||ciphertext||tag>
+secret.api_key.v1.wrapped=<hex of wrap_nonce||wrapped_dek||wrap_tag>
 cap.54aa07830452a91a.dev=admin
 cap.54aa07830452a91a.kind=admin
 cap.54aa07830452a91a.state=active
@@ -198,13 +205,6 @@ cap.54aa07830452a91a.created=1797434021
 cap.54aa07830452a91a.expires=0
 cap.54aa07830452a91a.fp=af7cba4a9b16d28e170975a6a0772f968f1c213123f77185e21c95cf93660a89
 cap.54aa07830452a91a.wrapped=<120 hex chars>
-secret.api_key.v1.state=active
-secret.api_key.v1.created=1797434100
-secret.api_key.v1.changed=1797434100
-secret.api_key.v1.last4=31323334
-secret.api_key.v1.sm3=31fb1d128d305e8081c154fdd068dd36e3d91fb6f32148bb665cc4044db31258
-secret.api_key.v1.value=<hex of nonce||ciphertext||tag>
-secret.api_key.v1.wrapped=<hex of wrap_nonce||wrapped_dek||wrap_tag>
 meta.mac=<64 hex chars>
 ```
 

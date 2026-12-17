@@ -34,13 +34,14 @@ _cmd_init:
     SYS     SYS_close
     adrp    x0, s_err_store_exists@PAGE
     add     x0, x0, s_err_store_exists@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_ERR_STORE_EXISTS
     bl      _print2
     mov     x0, #2
     b       .Linit_ret
 
 .Linit_no_store:
     bl      _build_store_paths
+    cbnz    x0, .Linit_fail
     adrp    x0, _g_audit_path@PAGE
     add     x0, x0, _g_audit_path@PAGEOFF
     mov     x1, #O_RDONLY
@@ -53,7 +54,7 @@ _cmd_init:
     SYS     SYS_close
     adrp    x0, s_err_audit_exists@PAGE
     add     x0, x0, s_err_audit_exists@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_ERR_AUDIT_EXISTS
     bl      _print2
     mov     x0, #2
     b       .Linit_ret
@@ -64,8 +65,9 @@ _cmd_init:
     cbz     x0, .Linit_pw_ok
     adrp    x0, s_init_err_pass@PAGE
     add     x0, x0, s_init_err_pass@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_INIT_ERR_PASS
     bl      _print2
+    bl      _zero_key_material
     mov     x0, #2
     b       .Linit_ret
 
@@ -187,10 +189,10 @@ _cmd_init:
     add     x1, x1, _g_store_path@PAGEOFF
     SYS     SYS_rename
     cmp     x0, #0
-    b.lt    .Linit_fail
+    b.lt    .Linit_fail_unlink_tmp
     adrp    x0, _g_audit_path@PAGE
     add     x0, x0, _g_audit_path@PAGEOFF
-    mov     x1, #(O_WRONLY|O_CREAT|O_TRUNC)
+    mov     x1, #(O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW)
     mov     x2, #0600
     SYS     SYS_open
     cmp     x0, #0
@@ -211,6 +213,7 @@ _cmd_init:
     mov     x0, #1
     mov     x1, #0
     bl      _line_emit
+    cbnz    x0, .Linit_fail
     bl      _line_reset
     adrp    x0, s_k_adminid@PAGE
     add     x0, x0, s_k_adminid@PAGEOFF
@@ -223,6 +226,7 @@ _cmd_init:
     mov     x0, #1
     mov     x1, #0
     bl      _line_emit
+    cbnz    x0, .Linit_fail
     bl      _line_reset
     adrp    x0, s_k_adminkey@PAGE
     add     x0, x0, s_k_adminkey@PAGEOFF
@@ -235,17 +239,23 @@ _cmd_init:
     mov     x0, #1
     mov     x1, #0
     bl      _line_emit
-    adrp    x0, _g_linebuf@PAGE
-    add     x0, x0, _g_linebuf@PAGEOFF
-    mov     x1, #16384
+    cbnz    x0, .Linit_fail
+    mov     x0, sp
+    mov     x1, #64
     bl      _secure_zero
-    add     x0, sp, #16
-    mov     x1, #32
-    bl      _secure_zero
+    bl      _zero_key_material
     mov     x0, #0
     b       .Linit_ret
 
+.Linit_fail_unlink_tmp:
+    adrp    x0, _g_tmp_path@PAGE
+    add     x0, x0, _g_tmp_path@PAGEOFF
+    SYS     SYS_unlink
+
 .Linit_fail:
+    mov     x0, sp
+    mov     x1, #64
+    bl      _secure_zero
     bl      _zero_key_material
     mov     x0, #3
 
@@ -266,8 +276,11 @@ _cmd_init:
 .p2align 3
 
 s_err_store_exists: .ascii "error: store exists\n"
+.equ LEN_ERR_STORE_EXISTS, . - s_err_store_exists
 s_err_audit_exists: .ascii "error: audit exists\n"
+.equ LEN_ERR_AUDIT_EXISTS, . - s_err_audit_exists
 s_init_err_pass:    .ascii "error: passphrase\n"
+.equ LEN_INIT_ERR_PASS, . - s_init_err_pass
 s_k_vault_out:      .ascii "vault="
 s_k_adminid:        .ascii "admin_cap_id="
 s_k_adminkey:       .ascii "admin_cap_key="

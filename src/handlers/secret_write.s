@@ -33,9 +33,14 @@ _op_secret_put:
     bic     w1, w0, w2
     cbnz    w1, .Lput_bad
     tst     w0, #FLAG_CAS
-    b.eq    .Lput_flags_ok
+    b.eq    .Lput_no_cas
     ldr     w1, [x19, R_VERSION_PRESENT]
     cbz     w1, .Lput_bad
+    b       .Lput_flags_ok
+
+.Lput_no_cas:
+    ldr     w1, [x19, R_VERSION_PRESENT]
+    cbnz    w1, .Lput_bad
 
 .Lput_flags_ok:
     ldr     x0, [x19, R_NAME]
@@ -53,6 +58,7 @@ _op_secret_put:
     cbnz    w1, .Lput_conflict
 
 .Lput_new_ok:
+    bl      _state_backup
     bl      _alloc_secret
     cmp     x0, #0
     b.lt    .Lput_limit
@@ -61,13 +67,17 @@ _op_secret_put:
     bl      _secret_ptr
     mov     x21, x0
     add     x0, x21, SEC_NAME
-    mov     x1, #MAX_NAME
+    mov     x1, #68
     bl      _secure_zero
     add     x0, x21, SEC_NAME
     ldr     x1, [x19, R_NAME]
     ldr     x2, [x19, R_NAME_LEN]
     bl      _memcpy
-    b       .Lput_after_find
+    mov     x22, #0
+    mov     x23, #1
+    bl      _now_sec
+    mov     x24, x0
+    b       .Lput_after_backup
 
 .Lput_existing:
     mov     x0, x20
@@ -91,6 +101,8 @@ _op_secret_put:
     bl      _now_sec
     mov     x24, x0
     bl      _state_backup
+
+.Lput_after_backup:
     ldr     w0, [x21, SEC_ACTIVE]
     cbz     w0, .Lput_no_old
     mov     x0, x20
@@ -567,6 +579,11 @@ _op_secret_destroy:
     mov     x21, x0
     ldr     w0, [x19, R_VERSION_PRESENT]
     cbz     w0, .Ldst_all
+    adrp    x0, _g_req_flags@PAGE
+    add     x0, x0, _g_req_flags@PAGEOFF
+    ldr     w0, [x0]
+    tst     w0, #FLAG_DESTROY_ALL
+    b.ne    .Ldst_bad
     ldr     w22, [x19, R_VERSION]
     cmp     w22, #1
     b.lo    .Ldst_notfound

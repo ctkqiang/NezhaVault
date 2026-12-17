@@ -101,6 +101,7 @@ E_INVALID_ARG = 10
 E_INTERNAL = 12
 E_REPLAY = 13
 E_EXPIRED = 14
+E_FRAME_TOO_LARGE = 15
 E_UNSUPPORTED = 16
 E_CAP_REVOKED = 18
 E_LIMIT = 19
@@ -108,6 +109,7 @@ E_STATE = 20
 
 FLAG_EXPLICIT_VERSION = 0x0001
 FLAG_CAS = 0x0002
+FLAG_DESTROY_ALL = 0x0004
 
 ST_ACTIVE = 1
 ST_DEPRECATED = 2
@@ -1097,25 +1099,60 @@ def test_audit_pipeline_and_tail():
         assert rec["version"] == 1
         assert rec["who"].startswith(b"admin:")
         assert rec["ts"] > 0
-        if hasattr(v, "_kaudit_for_test"):
-            prev = b"\0" * 32
-            for rec in recs:
-                assert rec["mac"] == hmac_sm3(v._kaudit_for_test, rec["entry"])
-                prev = rec["entry"]
+        # 独立离线派生 K_audit 并逐条验证所有审计记录的 HMAC-SM3 标签。
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except Exception:
+            AESGCM = None
+        if AESGCM is not None:
+            kv = {}
+            for line in open(v.store, "rb").read().splitlines():
+                kk, vv = line.split(b"=", 1)
+                kv[kk] = vv
+            salt = bytes.fromhex(kv[b"salt"].decode())
+            iters = int(kv[b"iter"].decode())
+            kpw = hashlib.pbkdf2_hmac("sm3", PASS, salt, iters, 32)
+            pnonce = bytes.fromhex(kv[b"pepper_nonce"].decode())
+            pct = bytes.fromhex(kv[b"pepper_ct"].decode())
+            ptag = bytes.fromhex(kv[b"pepper_tag"].decode())
+            pepper = AESGCM(kpw).decrypt(pnonce, pct + ptag, b"nezha-pepper-v1")
+            km = hmac_sm3(kpw, b"nezha-master-v1" + salt + pepper)
+            kaudit = hmac_sm3(km, b"nezha-audit-v1")
+            for rec_item in recs:
+                assert rec_item["mac"] == hmac_sm3(kaudit, rec_item["entry"])
         r = c.call(OP_AUDIT_VERIFY, auth=admin)
         assert r["status"] == E_OK
         assert parseInt(r["td"][T_COUNT][0]) == len(recs)
         assert parseInt(r["td"][T_AUDIT_SEQ][0]) == len(recs)
         head_hash = r["td"][T_AUDIT_HASH][0]
+        assert head_hash == recs[-1]["entry"]
         r = c.call(OP_AUDIT_HEAD, auth=admin)
         assert r["status"] == E_OK
+        assert parseInt(r["td"][T_AUDIT_SEQ][0]) == len(recs) + 1
+        # 验证 AUDIT_TAIL count=0 返回 E_INVALID_ARG，且 count=1 严格返回 1 条而非被钳制到 32。
+        r_bad_cnt = c.call(
+            OP_AUDIT_TAIL,
+            tlv_u64(T_AUDIT_SEQ, 1) + tlv_u32(T_COUNT, 0),
+            auth=admin,
+        )
+        assert r_bad_cnt["status"] == E_INVALID_ARG, r_bad_cnt
+        r_one = c.call(
+            OP_AUDIT_TAIL,
+            tlv_u64(T_AUDIT_SEQ, 1) + tlv_u32(T_COUNT, 1),
+            auth=admin,
+        )
+        assert r_one["status"] == E_OK, r_one
+        assert parseInt(r_one["td"][T_COUNT][0]) == 1, r_one
+        one_recs = [to_dict(parse_tlvs(vv)) for k, vv in r_one["tlvs"] if k == T_RECORD]
+        assert len(one_recs) == 1
+        assert parseInt(one_recs[0][T_AUDIT_SEQ][0]) == 1
         r = c.call(
             OP_AUDIT_TAIL,
             tlv_u64(T_AUDIT_SEQ, seq) + tlv_u32(T_COUNT, 5),
             auth=admin,
         )
         assert r["status"] == E_OK
-        assert parseInt(r["td"][T_COUNT][0]) >= 1
+        assert 1 <= parseInt(r["td"][T_COUNT][0]) <= 5
         tail_records = [to_dict(parse_tlvs(vv)) for k, vv in r["tlvs"] if k == T_RECORD]
         assert tail_records[0][T_AUDIT_SEQ][0] == struct.pack(">Q", seq)
         assert tail_records[0][T_NAME][0] == b"audited"
@@ -1240,6 +1277,328 @@ def test_concurrent_clients():
         shutil.rmtree(v.dir, ignore_errors=True)
 
 
+# 回归测试：64 字节极限秘密名、64 字节极限能力前缀、CAP_ROTATE 保留前缀及 4096 字节秘密值，
+# 并验证重启后 store.nezha 可正常加载且不会发生 NUL 越界或指纹泄漏。
+def test_boundary_64byte_names_and_prefixes():
+    v = make_vault()
+    v.start()
+    try:
+        c = v.client()
+        admin = v.admin()
+        name64 = b"a" * 64
+        other64 = b"b" * 64
+        val4096 = bytes([(i * 37) & 0xFF for i in range(4096)])
+        r = c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, name64) + tlv(T_VALUE, val4096),
+            auth=admin,
+        )
+        assert r["status"] == E_OK, r
+        assert parseInt(r["td"][T_VERSION][0]) == 1
+        r = c.call(OP_SECRET_GET, tlv(T_NAME, name64), auth=admin)
+        assert r["status"] == E_OK and r["td"][T_VALUE][0] == val4096
+        r = c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, name64) + tlv(T_VALUE, b"second-64-val"),
+            auth=admin,
+        )
+        assert r["status"] == E_OK and parseInt(r["td"][T_VERSION][0]) == 2
+        r = c.call(
+            OP_SECRET_PUT,
+            tlv(T_NAME, other64) + tlv(T_VALUE, b"other-val"),
+            auth=admin,
+        )
+        assert r["status"] == E_OK
+        # 64 字节精确前缀能力：签发、检查、读取、拒绝与轮换。
+        r = c.call(
+            OP_CAP_ISSUE,
+            tlv(T_DEV_ID, b"maxpref")
+            + tlv_u32(T_SCOPES, SCOPE_READ | SCOPE_INSPECT | SCOPE_LIST)
+            + tlv(T_NAME_PREFIX, name64),
+            auth=admin,
+        )
+        assert r["status"] == E_OK, r
+        assert r["td"][T_NAME_PREFIX][0] == name64
+        cid = r["td"][T_CAP_ID][0]
+        ckey = r["td"][T_CAP_SECRET][0]
+        dev = (2, b"maxpref", cid, ckey)
+        r = c.call(OP_CAP_INSPECT, tlv(T_CAP_ID, cid), auth=admin)
+        assert r["status"] == E_OK and r["td"][T_NAME_PREFIX][0] == name64
+        r = c.call(OP_SECRET_GET, tlv(T_NAME, name64), auth=dev)
+        assert r["status"] == E_OK and r["td"][T_VALUE][0] == b"second-64-val"
+        r = c.call(OP_SECRET_GET, tlv(T_NAME, other64), auth=dev)
+        assert r["status"] == E_SCOPE
+        r = c.call(OP_CAP_ROTATE, tlv(T_CAP_ID, cid), auth=admin)
+        assert r["status"] == E_OK and r["td"][T_NAME_PREFIX][0] == name64
+        dev_rot = (2, b"maxpref", r["td"][T_CAP_ID][0], r["td"][T_CAP_SECRET][0])
+        r = c.call(OP_SECRET_GET, tlv(T_NAME, name64), auth=dev_rot)
+        assert r["status"] == E_OK and r["td"][T_VALUE][0] == b"second-64-val"
+        r = c.call(OP_SHUTDOWN, auth=admin)
+        assert r["status"] == E_OK
+        c.close()
+        v.proc.wait(timeout=5)
+        v.proc = None
+        # 重启后 64 字节秘密与 64 字节前缀能力均应无损恢复。
+        v.start()
+        c = v.client()
+        r = c.call(OP_SECRET_GET, tlv(T_NAME, name64), auth=dev_rot)
+        assert r["status"] == E_OK and r["td"][T_VALUE][0] == b"second-64-val"
+        r = c.call(
+            OP_SECRET_GET,
+            tlv(T_NAME, name64) + tlv_u32(T_VERSION, 1),
+            auth=v.admin(),
+            flags=FLAG_EXPLICIT_VERSION,
+        )
+        assert r["status"] == E_OK and r["td"][T_VALUE][0] == val4096
+        c.close()
+    finally:
+        v.stop()
+        shutil.rmtree(v.dir, ignore_errors=True)
+
+
+# 回归测试：协议输入校验、能力编号长度检查、防未认证枚举预言机、防 SCOPE_CAP_MANAGE 提权、
+# 保留标志位与互斥参数拒绝以及超长帧 E_FRAME_TOO_LARGE。
+def test_security_hardening_and_validation():
+    v = make_vault()
+    v.start()
+    try:
+        c = v.client()
+        admin = v.admin()
+        # 1. 空审计日志上的第一次 AUDIT_VERIFY 必须返回全零 32 字节哈希（无未初始化栈泄漏）。
+        r0 = c.call(OP_AUDIT_VERIFY, auth=admin)
+        assert r0["status"] == E_OK, r0
+        assert parseInt(r0["td"][T_COUNT][0]) == 0
+        assert r0["td"][T_AUDIT_HASH][0] == b"\x00" * 32
+
+        # 2. TAG_CAP_ID 长度必须严格为 16 字节。
+        r = c.call(OP_CAP_INSPECT, tlv(T_CAP_ID, b"0123"), auth=admin)
+        assert r["status"] == E_INVALID_ARG, r
+        r = c.call(OP_CAP_INSPECT, tlv(T_CAP_ID, b"0123456789abcdef00"), auth=admin)
+        assert r["status"] == E_INVALID_ARG, r
+
+        # 3. 错误 MAC + timestamp=0 必须返回 E_AUTH，不能泄露活跃能力存在的 E_EXPIRED。
+        r = c.call(
+            OP_AUDIT_HEAD,
+            auth=(1, b"admin", v.admin_id.encode(), bytes(32)),
+            ts=0,
+        )
+        assert r["status"] == E_AUTH, r
+
+        # 4. 持有 SCOPE_CAP_MANAGE 的开发者能力不能签发/吊销/轮换能力或关闭服务。
+        r = c.call(
+            OP_CAP_ISSUE,
+            tlv(T_DEV_ID, b"deleg") + tlv_u32(T_SCOPES, SCOPE_CAP_MANAGE),
+            auth=admin,
+        )
+        assert r["status"] == E_OK, r
+        deleg_id = r["td"][T_CAP_ID][0]
+        deleg = (2, b"deleg", deleg_id, r["td"][T_CAP_SECRET][0])
+        r = c.call(
+            OP_CAP_ISSUE,
+            tlv(T_DEV_ID, b"escalated") + tlv_u32(T_SCOPES, SCOPE_ALL),
+            auth=deleg,
+        )
+        assert r["status"] == E_SCOPE, r
+        r = c.call(OP_CAP_REVOKE, tlv(T_CAP_ID, deleg_id), auth=deleg)
+        assert r["status"] == E_SCOPE, r
+        r = c.call(OP_CAP_ROTATE, tlv(T_CAP_ID, deleg_id), auth=deleg)
+        assert r["status"] == E_SCOPE, r
+        r = c.call(OP_SHUTDOWN, auth=deleg)
+        assert r["status"] == E_SCOPE, r
+
+        # 5. 保留标志位非零、HELLO 非空请求体、PUT 无 FLAG_CAS 带 VERSION、DESTROY 互斥标志均应返回 E_INVALID_ARG。
+        assert c.call(OP_HELLO, flags=1)["status"] == E_INVALID_ARG
+        assert c.call(OP_HELLO, tlv(T_NAME, b"x"))["status"] == E_INVALID_ARG
+        assert c.call(OP_AUDIT_HEAD, auth=admin, flags=1)["status"] == E_INVALID_ARG
+        assert (
+            c.call(
+                OP_SECRET_PUT,
+                tlv(T_NAME, b"k_cas") + tlv(T_VALUE, b"v1") + tlv_u32(T_VERSION, 0),
+                auth=admin,
+            )["status"]
+            == E_INVALID_ARG
+        )
+        assert (
+            c.call(
+                OP_SECRET_PUT,
+                tlv(T_NAME, b"k_dst") + tlv(T_VALUE, b"v1"),
+                auth=admin,
+            )["status"]
+            == E_OK
+        )
+        assert (
+            c.call(
+                OP_SECRET_DESTROY,
+                tlv(T_NAME, b"k_dst") + tlv_u32(T_VERSION, 1),
+                auth=admin,
+                flags=FLAG_DESTROY_ALL,
+            )["status"]
+            == E_INVALID_ARG
+        )
+
+        # 6. 超长帧返回 E_FRAME_TOO_LARGE 并关闭连接。
+        c2 = v.client()
+        big_hdr = (
+            struct.pack(
+                ">IBBHIIQQ", REQ_MAGIC, 1, OP_HELLO, 0, 9000, 0, 888, int(time.time())
+            )
+            + b"\x00" * 16
+        )
+        rb = c2.raw(big_hdr)
+        assert rb["status"] == E_FRAME_TOO_LARGE, rb
+        assert rb["request_id"] == 888
+        c2.close()
+        c.close()
+    finally:
+        v.stop()
+        shutil.rmtree(v.dir, ignore_errors=True)
+
+
+# 回归测试：0 字节存储、缺失必选头部、篡改 pepper_tag、审计文件截断/篡改检测以及 CLI 完整用法与错误输出。
+def test_store_audit_corruption_and_cli_errors():
+    # CLI 完整 usage 与 --passphrase-fd 溢出拒绝。
+    u = subprocess.run([BIN], capture_output=True, timeout=5)
+    assert u.returncode == 1
+    assert b"[--passphrase-fd FD]\n" in u.stderr, u.stderr
+    bad_fd = subprocess.run(
+        [BIN, "selftest", "--passphrase-fd", "4294967296"],
+        capture_output=True,
+        timeout=5,
+    )
+    assert bad_fd.returncode == 1
+
+    v = make_vault()
+    try:
+        # 1. 0 字节 store.nezha 不得 SIGSEGV，必须退出码 4 并输出完整错误信息。
+        orig_store = open(v.store, "rb").read()
+        open(v.store, "wb").write(b"")
+        with open(v.pwfile, "wb") as f:
+            f.write(PASS + b"\n")
+        cmd = f'exec 3<"{v.pwfile}"; exec "{BIN}" serve --store "{v.store}" --socket "{v.sock}" --passphrase-fd 3'
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
+        assert r.returncode == 4, (r.returncode, r.stderr)
+        assert r.stderr == b"error: store malformed\n", r.stderr
+
+        # 2. 缺失 format= 头部行必须返回退出码 4。
+        no_fmt = b"\n".join(orig_store.splitlines()[1:]) + b"\n"
+        open(v.store, "wb").write(no_fmt)
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
+        assert r.returncode == 4, (r.returncode, r.stderr)
+
+        # 3. 篡改 pepper_tag 必须返回退出码 4（error: integrity failed\n）。
+        lines = orig_store.splitlines()
+        t_lines = []
+        for ln in lines:
+            if ln.startswith(b"pepper_tag="):
+                val = ln.split(b"=", 1)[1]
+                flipped = (b"0" if val[0:1] != b"0" else b"1") + val[1:]
+                t_lines.append(b"pepper_tag=" + flipped)
+            else:
+                t_lines.append(ln)
+        open(v.store, "wb").write(b"\n".join(t_lines) + b"\n")
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
+        assert r.returncode == 4, (r.returncode, r.stderr)
+        assert r.stderr == b"error: integrity failed\n", r.stderr
+
+        # 4. 恢复正常存储，启动服务后测试运行时审计截断检测与启动审计失败（退出码 5）。
+        open(v.store, "wb").write(orig_store)
+        v.start()
+        c = v.client()
+        admin = v.admin()
+        assert c.call(OP_HELLO)["status"] == E_OK
+        assert c.call(OP_HELLO)["status"] == E_OK
+        audit_path = v.store + ".audit"
+        orig_audit = open(audit_path, "rb").read()
+        # 截断审计文件到 0 字节，运行时 AUDIT_VERIFY 必须检测出与内存链头不匹配并返回 E_INTERNAL。
+        open(audit_path, "wb").truncate(0)
+        r = c.call(OP_AUDIT_VERIFY, auth=admin)
+        assert r["status"] == E_INTERNAL, r
+        c.close()
+        v.stop()
+
+        # 写入半条损坏审计记录，重启必须以退出码 5 拒绝启动。
+        open(audit_path, "wb").write(orig_audit[:-5])
+        r = subprocess.run(["bash", "-c", cmd], capture_output=True, timeout=10)
+        assert r.returncode == 5, (r.returncode, r.stderr)
+        assert r.stderr == b"error: audit failed\n", r.stderr
+    finally:
+        v.stop()
+        shutil.rmtree(v.dir, ignore_errors=True)
+
+
+# 回归测试：响应体超过 8160 字节（CAP_LIST 溢出）安全返回 E_LIMIT 且不破坏邻接连接，
+# 并验证可选 Go 工具 nezha-admin 的 --version=1 等号参数语法不会误删所有版本。
+def test_response_overflow_and_nezha_admin():
+    v = make_vault()
+    v.start()
+    try:
+        c = v.client()
+        c_peer = v.client()
+        admin = v.admin()
+        # 签发 60 个能力，触发 CAP_LIST 响应体超过 MAX_FRAME - RESP_HDR (8160)。
+        for i in range(60):
+            r = c.call(
+                OP_CAP_ISSUE,
+                tlv(T_DEV_ID, f"dev_{i:02d}".encode())
+                + tlv_u32(T_SCOPES, SCOPE_READ)
+                + tlv(T_NAME_PREFIX, b"prefix_" + b"x" * 30),
+                auth=admin,
+            )
+            assert r["status"] == E_OK, (i, r)
+        r_ovf = c.call(OP_CAP_LIST, auth=admin)
+        assert r_ovf["status"] == E_LIMIT, r_ovf
+        # 确认同连接与相邻连接均未受损。
+        assert c.call(OP_HELLO)["status"] == E_OK
+        assert c_peer.call(OP_HELLO)["status"] == E_OK
+
+        admin_bin = os.path.join(ROOT, "build", "nezha-admin")
+        if os.path.isfile(admin_bin) and os.access(admin_bin, os.X_OK):
+            env = os.environ.copy()
+            env["NEZHA_ADMIN_ID"] = v.admin_id
+            env["NEZHA_ADMIN_KEY"] = v.admin_key.hex()
+            base = [admin_bin, "--socket", v.sock]
+            p = subprocess.run(base + ["hello"], env=env, capture_output=True, timeout=5)
+            assert p.returncode == 0, p.stderr
+            p = subprocess.run(
+                base + ["put", "--name", "cli_k", "--value", "v1_data"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 0, p.stderr
+            p = subprocess.run(
+                base + ["put", "--name", "cli_k", "--value", "v2_data", "--cas=1"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 0, p.stderr
+            # 关键回归：--version=1 必须只销毁 v1，不能退化为销毁全部版本！
+            p = subprocess.run(
+                base + ["destroy", "--name", "cli_k", "--version=1"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 0, p.stderr
+            p = subprocess.run(
+                base + ["get", "--name=cli_k", "--raw"],
+                env=env,
+                capture_output=True,
+                timeout=5,
+            )
+            assert p.returncode == 0 and p.stdout == b"v2_data", (
+                p.returncode,
+                p.stdout,
+                p.stderr,
+            )
+        c_peer.close()
+        c.close()
+    finally:
+        v.stop()
+        shutil.rmtree(v.dir, ignore_errors=True)
+
+
 # 顺序执行全部测试用例并汇总通过或失败结果。
 # 任一用例抛出异常时打印堆栈并返回非零退出码。
 def main():
@@ -1256,6 +1615,10 @@ def main():
         test_audit_pipeline_and_tail,
         test_persistence_shutdown_and_restart,
         test_concurrent_clients,
+        test_boundary_64byte_names_and_prefixes,
+        test_security_hardening_and_validation,
+        test_store_audit_corruption_and_cli_errors,
+        test_response_overflow_and_nezha_admin,
     ]
     failed = 0
     for t in tests:

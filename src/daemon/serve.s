@@ -15,14 +15,18 @@
 .p2align 2
 _cmd_serve:
     stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
 
     bl      _build_store_paths
+    cbnz    x0, .Lserve_nostore
     bl      _store_map_file
+    cmp     x0, #-EINVAL
+    b.eq    .Lserve_malformed_nomap
     cmp     x0, #0
-    b.lt    .Lserve_nostore
+    b.le    .Lserve_nostore
     mov     x19, x0
     mov     x20, x1
     mov     x0, x19
@@ -34,7 +38,7 @@ _cmd_serve:
     cbz     x0, .Lserve_pw_ok
     adrp    x0, s_serve_err_pass@PAGE
     add     x0, x0, s_serve_err_pass@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_SERVE_ERR_PASS
     bl      _print2
     mov     x0, #2
     b       .Lserve_ret_munmap
@@ -54,7 +58,7 @@ _cmd_serve:
     adrp    x5, _g_k_pw@PAGE
     add     x5, x5, _g_k_pw@PAGEOFF
     bl      _pbkdf2_sm3
-    sub     sp, sp, #16
+    sub     sp, sp, #32
     mov     x0, sp
     adrp    x1, _g_salt@PAGE
     add     x1, x1, _g_salt@PAGEOFF
@@ -68,13 +72,13 @@ _cmd_serve:
     bl      _ct_equal
     mov     x21, x0
     mov     x0, sp
-    mov     x1, #16
+    mov     x1, #32
     bl      _secure_zero
-    add     sp, sp, #16
+    add     sp, sp, #32
     cbnz    x21, .Lserve_auth_ok
     adrp    x0, s_err_auth@PAGE
     add     x0, x0, s_err_auth@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_ERR_AUTH
     bl      _print2
     mov     x0, #2
     b       .Lserve_ret_munmap
@@ -95,7 +99,7 @@ _cmd_serve:
     adrp    x7, _g_pepper_tag@PAGE
     add     x7, x7, _g_pepper_tag@PAGEOFF
     bl      _aes_gcm_decrypt_key
-    cbnz    x0, .Lserve_fail_auth
+    cbnz    x0, .Lserve_fail_integrity
     adrp    x0, _g_k_master@PAGE
     add     x0, x0, _g_k_master@PAGEOFF
     adrp    x1, _g_k_pw@PAGE
@@ -105,7 +109,7 @@ _cmd_serve:
     adrp    x3, _g_pepper@PAGE
     add     x3, x3, _g_pepper@PAGEOFF
     bl      _derive_master
-    sub     sp, sp, #16
+    sub     sp, sp, #32
     mov     x0, sp
     adrp    x1, _g_k_master@PAGE
     add     x1, x1, _g_k_master@PAGEOFF
@@ -117,9 +121,9 @@ _cmd_serve:
     bl      _ct_equal
     mov     x21, x0
     mov     x0, sp
-    mov     x1, #16
+    mov     x1, #32
     bl      _secure_zero
-    add     sp, sp, #16
+    add     sp, sp, #32
     cbz     x21, .Lserve_fail_integrity
     bl      _derive_subkeys
     bl      _zero_working_keys
@@ -159,23 +163,26 @@ _cmd_serve:
     mov     x0, #0
     b       .Lserve_ret
 
-.Lserve_fail_auth:
-    bl      _zero_key_material
-    mov     x0, #2
-    b       .Lserve_ret_munmap
-
 .Lserve_nostore:
     adrp    x0, s_err_nostore@PAGE
     add     x0, x0, s_err_nostore@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_ERR_NOSTORE
     bl      _print2
     mov     x0, #2
+    b       .Lserve_ret
+
+.Lserve_malformed_nomap:
+    adrp    x0, s_err_malformed@PAGE
+    add     x0, x0, s_err_malformed@PAGEOFF
+    mov     x1, #LEN_ERR_MALFORMED
+    bl      _print2
+    mov     x0, #4
     b       .Lserve_ret
 
 .Lserve_malformed:
     adrp    x0, s_err_malformed@PAGE
     add     x0, x0, s_err_malformed@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_ERR_MALFORMED
     bl      _print2
     mov     x0, #4
     b       .Lserve_ret_munmap
@@ -183,7 +190,7 @@ _cmd_serve:
 .Lserve_fail_integrity:
     adrp    x0, s_err_integrity@PAGE
     add     x0, x0, s_err_integrity@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_ERR_INTEGRITY
     bl      _print2
     mov     x0, #4
     b       .Lserve_ret_munmap
@@ -191,7 +198,7 @@ _cmd_serve:
 .Lserve_fail_audit:
     adrp    x0, s_err_audit@PAGE
     add     x0, x0, s_err_audit@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_ERR_AUDIT
     bl      _print2
     bl      _zero_key_material
     mov     x0, #5
@@ -200,8 +207,20 @@ _cmd_serve:
 .Lserve_fail_socket:
     adrp    x0, s_err_socket@PAGE
     add     x0, x0, s_err_socket@PAGEOFF
-    mov     x1, #22
+    mov     x1, #LEN_ERR_SOCKET
     bl      _print2
+    adrp    x0, _g_audit_fd@PAGE
+    add     x0, x0, _g_audit_fd@PAGEOFF
+    ldrsw   x0, [x0]
+    cmp     x0, #0
+    b.lt    .Lserve_fail_sock_clean
+    SYS     SYS_close
+    adrp    x0, _g_audit_fd@PAGE
+    add     x0, x0, _g_audit_fd@PAGEOFF
+    mov     w1, #-1
+    str     w1, [x0]
+
+.Lserve_fail_sock_clean:
     bl      _zero_key_material
     mov     x0, #6
     b       .Lserve_ret
@@ -228,9 +247,16 @@ _cmd_serve:
 .p2align 3
 
 s_serve_err_pass: .ascii "error: passphrase\n"
+.equ LEN_SERVE_ERR_PASS, . - s_serve_err_pass
 s_err_nostore:    .ascii "error: store not found\n"
+.equ LEN_ERR_NOSTORE, . - s_err_nostore
 s_err_malformed:  .ascii "error: store malformed\n"
+.equ LEN_ERR_MALFORMED, . - s_err_malformed
 s_err_auth:       .ascii "error: auth failed\n"
+.equ LEN_ERR_AUTH, . - s_err_auth
 s_err_integrity:  .ascii "error: integrity failed\n"
+.equ LEN_ERR_INTEGRITY, . - s_err_integrity
 s_err_audit:      .ascii "error: audit failed\n"
+.equ LEN_ERR_AUDIT, . - s_err_audit
 s_err_socket:     .ascii "error: socket failed\n"
+.equ LEN_ERR_SOCKET, . - s_err_socket

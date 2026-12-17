@@ -120,14 +120,20 @@ _store_stage:
     sub     sp, sp, #224
 
     bl      _build_store_paths
+    cbnz    x0, .Lss_ret_early
     adrp    x0, _g_tmp_path@PAGE
     add     x0, x0, _g_tmp_path@PAGEOFF
-    mov     x1, #(O_WRONLY|O_CREAT|O_TRUNC)
+    mov     x1, #(O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW)
     mov     x2, #0600
     SYS     SYS_open
     cmp     x0, #0
     b.lt    .Lss_ret_early
     mov     x19, x0
+    mov     x0, x19
+    mov     x1, #0600
+    SYS     SYS_fchmod
+    cmp     x0, #0
+    b.lt    .Lss_fail
     mov     x0, sp
     adrp    x1, _g_k_meta@PAGE
     add     x1, x1, _g_k_meta@PAGEOFF
@@ -267,6 +273,8 @@ _store_stage:
 
 .Lss_ver_loop:
     ldr     w0, [x21, SEC_VCOUNT]
+    cmp     w0, #MAX_VERSIONS
+    b.hi    .Lss_bad_state
     cmp     w24, w0
     b.hi    .Lss_sec_next
     mov     x0, x20
@@ -372,6 +380,8 @@ _store_stage:
 .Lss_value_live:
     ldrh    w26, [x25, V_CTLEN]
     cbz     w26, .Lss_value_empty
+    cmp     w26, #MAX_VALUE
+    b.hi    .Lss_bad_state
     add     x0, x25, V_NONCE
     mov     x1, #12
     bl      _line_add_hex
@@ -611,30 +621,42 @@ _store_stage:
     mov     x1, #0
     bl      _line_emit
     cbnz    x0, .Lss_fail
+.Lss_fsync_retry:
     mov     x0, x19
     SYS     SYS_fsync
+    cmp     x0, #-EINTR
+    b.eq    .Lss_fsync_retry
     cmp     x0, #0
     b.lt    .Lss_fail_fd
     mov     x0, x19
     SYS     SYS_close
+    cmp     x0, #0
+    b.lt    .Lss_fail_unlink
     mov     x0, #0
     b       .Lss_ret
 
-.Lss_fail:
-    mov     x22, x0
-    mov     x0, x19
-    SYS     SYS_close
-    mov     x0, x22
-    b       .Lss_ret
+.Lss_bad_state:
+    mov     x0, #-EINVAL
 
+.Lss_fail:
 .Lss_fail_fd:
     mov     x22, x0
     mov     x0, x19
     SYS     SYS_close
     mov     x0, x22
 
+.Lss_fail_unlink:
+    mov     x22, x0
+    adrp    x0, _g_tmp_path@PAGE
+    add     x0, x0, _g_tmp_path@PAGEOFF
+    SYS     SYS_unlink
+    mov     x0, x22
+
 .Lss_ret:
     mov     x22, x0
+    mov     x0, sp
+    mov     x1, #224
+    bl      _secure_zero
     adrp    x0, _g_linebuf@PAGE
     add     x0, x0, _g_linebuf@PAGEOFF
     mov     x1, #16384

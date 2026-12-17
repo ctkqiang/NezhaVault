@@ -41,7 +41,8 @@ _tlv_put:
     ldr     x22, [x0]
     add     x2, x21, #4
     add     x2, x2, x22
-    cmp     x2, #MAX_FRAME
+    mov     x4, #(MAX_FRAME - RESP_HDR)
+    cmp     x2, x4
     b.hi    .Ltp_bad
     adrp    x3, _g_resp_body@PAGE
     add     x3, x3, _g_resp_body@PAGEOFF
@@ -156,7 +157,8 @@ _tlv_open_record:
     add     x1, x1, _g_resp_len@PAGEOFF
     ldr     x0, [x1]
     add     x2, x0, #4
-    cmp     x2, #MAX_FRAME
+    mov     x4, #(MAX_FRAME - RESP_HDR)
+    cmp     x2, x4
     b.hi    .Ltor_bad
     adrp    x3, _g_resp_body@PAGE
     add     x3, x3, _g_resp_body@PAGEOFF
@@ -165,19 +167,27 @@ _tlv_open_record:
     ret
 
 .Ltor_bad:
+    adrp    x1, _g_tlv_err@PAGE
+    add     x1, x1, _g_tlv_err@PAGEOFF
+    mov     w2, #1
+    str     w2, [x1]
     mov     x0, #-1
     ret
 
 // 根据之前记录的偏移计算嵌套记录长度并写入 RECORD 标签与长度字段。
-// 长度超出 16 位限制时返回 -1。
+// 拒绝非法偏移或长度越界，失败时置位 _g_tlv_err 并返回 -1。
 .globl  _tlv_close_record
 .p2align 2
 _tlv_close_record:
+    cmp     x0, #0
+    b.lt    .Ltcr_bad
     adrp    x1, _g_resp_len@PAGE
     add     x1, x1, _g_resp_len@PAGEOFF
     ldr     x1, [x1]
-    sub     x2, x1, x0
-    sub     x2, x2, #4
+    add     x3, x0, #4
+    cmp     x1, x3
+    b.lo    .Ltcr_bad
+    sub     x2, x1, x3
     mov     w4, #65535
     cmp     x2, x4
     b.hi    .Ltcr_bad
@@ -193,6 +203,10 @@ _tlv_close_record:
     ret
 
 .Ltcr_bad:
+    adrp    x1, _g_tlv_err@PAGE
+    add     x1, x1, _g_tlv_err@PAGEOFF
+    mov     w2, #1
+    str     w2, [x1]
     mov     x0, #-1
     ret
 
@@ -344,7 +358,7 @@ _parse_tlvs:
     ldr     x0, [x21, R_CAPID]
     cbnz    x0, .Lptl_bad
     mov     x0, x22
-    mov     x1, #16
+    mov     x1, x23
     bl      _valid_capid
     cbz     x0, .Lptl_bad
     str     x22, [x21, R_CAPID]

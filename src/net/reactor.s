@@ -22,7 +22,7 @@ _socket_setup:
     adrp    x0, _g_socket_path@PAGE
     add     x0, x0, _g_socket_path@PAGEOFF
     mov     x1, sp
-    SYS     SYS_stat
+    SYS     SYS_lstat64
     cmp     x0, #0
     b.ne    .Lss_no_existing
     ldrh    w0, [sp, #4]
@@ -39,7 +39,8 @@ _socket_setup:
     adrp    x0, _g_socket_path@PAGE
     add     x0, x0, _g_socket_path@PAGEOFF
     bl      _strlen
-    cmp     x0, #100
+    cbz     x0, .Lss_fail
+    cmp     x0, #103
     b.hi    .Lss_fail
     mov     x19, x0
     mov     x0, #AF_UNIX
@@ -65,25 +66,41 @@ _socket_setup:
     bl      _memcpy
     add     x1, x21, #2
     strb    wzr, [x1, x19]
+    mov     x0, #0177
+    SYS     SYS_umask
+    mov     x22, x0
     mov     x0, x20
     mov     x1, x21
     add     x2, x19, #3
     SYS     SYS_bind
-    cmp     x0, #0
+    mov     x23, x0
+    mov     x0, x22
+    SYS     SYS_umask
+    cmp     x23, #0
     b.lt    .Lss_close_fail
     adrp    x0, _g_socket_path@PAGE
     add     x0, x0, _g_socket_path@PAGEOFF
     mov     x1, #0600
     SYS     SYS_chmod
+    cmp     x0, #0
+    b.lt    .Lss_unlink_close_fail
     mov     x0, x20
     mov     x1, #128
     SYS     SYS_listen
     cmp     x0, #0
-    b.lt    .Lss_close_fail
+    b.lt    .Lss_unlink_close_fail
+    mov     x0, x20
+    mov     x1, #F_GETFL
+    mov     x2, #0
+    SYS     SYS_fcntl
+    cmp     x0, #0
+    b.lt    .Lss_unlink_close_fail
+    orr     x2, x0, #O_NONBLOCK
     mov     x0, x20
     mov     x1, #F_SETFL
-    mov     x2, #O_NONBLOCK
     SYS     SYS_fcntl
+    cmp     x0, #0
+    b.lt    .Lss_unlink_close_fail
     adrp    x0, _g_listen_fd@PAGE
     add     x0, x0, _g_listen_fd@PAGEOFF
     str     w20, [x0]
@@ -102,6 +119,11 @@ _socket_setup:
     bl      _line_emit
     mov     x0, #0
     b       .Lss_ret
+
+.Lss_unlink_close_fail:
+    adrp    x0, _g_socket_path@PAGE
+    add     x0, x0, _g_socket_path@PAGEOFF
+    SYS     SYS_unlink
 
 .Lss_close_fail:
     mov     x0, x20
@@ -199,6 +221,9 @@ _conn_try_process:
     add     x1, x22, x25
     mov     x2, x26
     bl      _memmove
+    add     x0, x22, x26
+    sub     x1, x21, x26
+    bl      _secure_zero
     str     x26, [x19, C_RACC]
     b       .Lctp_ret
 
@@ -260,10 +285,20 @@ _accept_clients:
     mov     x3, sp
     mov     x4, #4
     SYS     SYS_setsockopt
+    cmp     x0, #0
+    b.lt    .Lac_full
+    mov     x0, x19
+    mov     x1, #F_GETFL
+    mov     x2, #0
+    SYS     SYS_fcntl
+    cmp     x0, #0
+    b.lt    .Lac_full
+    orr     x2, x0, #O_NONBLOCK
     mov     x0, x19
     mov     x1, #F_SETFL
-    mov     x2, #O_NONBLOCK
     SYS     SYS_fcntl
+    cmp     x0, #0
+    b.lt    .Lac_full
     mov     x20, #0
 
 .Lac_find:
@@ -396,20 +431,16 @@ _serve_loop:
     cmp     w0, #C_READ
     b.ne    .Lsl_conn_write
 
-    mov     w2, #(POLLIN|POLLHUP|POLLERR)
+    mov     w2, #(POLLIN|POLLHUP|POLLERR|POLLNVAL)
     and     w1, w26, w2
     cbz     w1, .Lsl_conn_next
+    tst     w26, #POLLNVAL
+    b.ne    .Lsl_conn_close
     ldr     x27, [x19, C_RACC]
-    mov     x0, x19
-    add     x0, x0, #C_READBUF
-    add     x0, x0, x27
-    mov     x1, #MAX_FRAME
-    sub     x1, x1, x27
-    ldr     w2, [x19, C_FD]
-    mov     x0, x2
-    mov     x2, x1
-    mov     x1, x19
-    add     x1, x1, #C_READBUF
+    mov     x2, #MAX_FRAME
+    sub     x2, x2, x27
+    ldr     w0, [x19, C_FD]
+    add     x1, x19, #C_READBUF
     add     x1, x1, x27
     SYS     SYS_read
     cmp     x0, #0
@@ -434,9 +465,11 @@ _serve_loop:
 // 其他错误则关闭连接。
 
 .Lsl_conn_write:
-    mov     w2, #(POLLOUT|POLLERR|POLLHUP)
+    mov     w2, #(POLLOUT|POLLERR|POLLHUP|POLLNVAL)
     and     w1, w26, w2
     cbz     w1, .Lsl_conn_next
+    tst     w26, #POLLNVAL
+    b.ne    .Lsl_conn_close
     ldr     x27, [x19, C_WLEN]
     ldr     x28, [x19, C_WSENT]
     sub     x2, x27, x28
@@ -501,9 +534,23 @@ _serve_loop:
     b       .Lsl_loop
 
 .Lsl_stop:
-    mov     x0, x19
+    mov     x20, #0
+
+.Lsl_stop_loop:
+    cmp     x20, #MAX_CONNS
+    b.hs    .Lsl_done
+    ldr     x1, =CONN_STRIDE
+    mul     x23, x20, x1
+    adrp    x1, _g_conns@PAGE
+    add     x1, x1, _g_conns@PAGEOFF
+    add     x0, x1, x23
+    ldr     w1, [x0, C_STATE]
+    cbz     w1, .Lsl_stop_next
     bl      _conn_close
-    b       .Lsl_done
+
+.Lsl_stop_next:
+    add     x20, x20, #1
+    b       .Lsl_stop_loop
 
 .Lsl_poll_err:
     cmp     x0, #-EINTR

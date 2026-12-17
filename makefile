@@ -5,15 +5,14 @@
 
 # ---------------------------------------------------------------------------
 # Output styling
-#   make             quiet build, colourised AS/LD lines when on a terminal
+#   make             print help targets
+#   make build       quiet build, colourised AS/LD lines when on a terminal
 #   make VERBOSE=1   print the raw commands instead of the short labels
 #   NO_COLOR=1       turn the colours off (https://no-color.org)
 # ---------------------------------------------------------------------------
 
 ESC  := $(shell printf '\033' 2>/dev/null)
 RST  := $(if $(ESC),$(ESC)[0m)
-RED  := $(if $(ESC),$(ESC)[31m)
-GRN  := $(if $(ESC),$(ESC)[32m)
 YEL  := $(if $(ESC),$(ESC)[33m)
 BLU  := $(if $(ESC),$(ESC)[34m)
 MAG  := $(if $(ESC),$(ESC)[35m)
@@ -27,9 +26,6 @@ TTY = [ -t 1 ] && [ -z "$$NO_COLOR" ]
 # $(call note,<colour>,<text>) -- informational line, plain when piped
 note = @if $(TTY); then printf '%b%s%b\n' '$(1)' '$(2)' '$(RST)'; else printf '%s\n' '$(2)'; fi
 
-# same as note but without the leading @, for use mid-command
-note_inner = if $(TTY); then printf '%b%s%b\n' '$(1)' '$(2)' '$(RST)'; else printf '%s\n' '$(2)'; fi
-
 # $(call step,<command>,<colour>,<label>) -- print <label> then run <command>
 step = @if [ "$(VERBOSE)" = "1" ]; then printf '%s\n' '$(1)'; elif $(TTY); then printf '%b%s%b\n' '$(2)' '$(3)' '$(RST)'; else printf '%s\n' '$(3)'; fi; $(1)
 
@@ -37,13 +33,14 @@ step = @if [ "$(VERBOSE)" = "1" ]; then printf '%s\n' '$(1)'; elif $(TTY); then 
 # Toolchain
 # ---------------------------------------------------------------------------
 
-CC      ?= clang
-ARCH    ?= arm64
-BUILD   := build
-BIN     := $(BUILD)/nezha-vault
+CC        ?= clang
+ARCH      ?= arm64
+MACOS_MIN ?= 14.0
+BUILD     := build
+BIN       := $(BUILD)/nezha-vault
 
-ASFLAGS := -arch $(ARCH) -Isrc -Isrc/common -c -Wall -Wextra -Wno-unused-parameter
-LDFLAGS := -arch $(ARCH) -nostartfiles -Wl,-e,_start -Wl,-platform_version,macos,26.0,26.0
+ASFLAGS   := -arch $(ARCH) -mmacosx-version-min=$(MACOS_MIN) -Isrc -Isrc/common -c
+LDFLAGS   := -arch $(ARCH) -mmacosx-version-min=$(MACOS_MIN) -nostartfiles -Wl,-e,_start
 
 SRCS := $(sort $(wildcard src/*/*.s))
 OBJS := $(patsubst src/%.s,$(BUILD)/obj/%.o,$(SRCS))
@@ -97,7 +94,8 @@ check: selftest test
 docs-check:
 	$(call step,python3 tests/check_docs.py,$(BLU),DOCS tests/check_docs.py)
 
-go-tool: build
+go-tool:
+	@mkdir -p $(BUILD)
 	$(call step,cd tools/nezha-admin && go build -o ../../build/nezha-admin .,$(BLU),GO   tools/nezha-admin)
 
 clean:

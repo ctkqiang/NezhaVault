@@ -13,6 +13,7 @@
 .globl  _g_pass_len
 .globl  _g_vault_id_len
 .globl  _g_line_len
+.globl  _g_line_err
 .globl  _g_resp_len
 .globl  _g_audit_seq
 .globl  _g_replay_idx
@@ -77,6 +78,7 @@ _g_iterations:     .long 100000
 _g_pass_len:       .quad 0
 _g_vault_id_len:   .quad 0
 _g_line_len:       .quad 0
+_g_line_err:       .long 0
 _g_resp_len:       .quad 0
 _g_audit_seq:      .quad 0
 _g_replay_idx:     .quad 0
@@ -124,8 +126,10 @@ _g_pepper:       .space 32
 _g_verifier:     .space 32
 _g_master_fp:    .space 32
 _g_pepper_nonce: .space 12
+.p2align 4
 _g_pepper_ct:    .space 32
 _g_pepper_tag:   .space 16
+.p2align 4
 
 // 口令输入缓冲区、请求暂存结构、响应体构造缓冲与明文临时缓冲。
 // 明文缓冲区在使用结束后立即调用安全清零函数擦除。

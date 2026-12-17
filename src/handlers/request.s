@@ -85,7 +85,6 @@ _process_request:
     mov     x22, #0
     mov     x23, #0
     mov     x26, #0
-    add     x0, x20, #RH_OP
     ldrb    w0, [x20, RH_OP]
     mov     x26, x0
     adrp    x1, _g_audit_op@PAGE
@@ -118,14 +117,14 @@ _process_request:
     bl      _be32_load
     mov     x22, x0
     cmp     x22, #MAX_AUTH
-    b.hi    .Lpr_bad_proto
+    b.hi    .Lpr_frame_too_large
     mov     x1, #(MAX_FRAME-REQ_HDR)
     cmp     x23, x1
-    b.hi    .Lpr_bad_proto
+    b.hi    .Lpr_frame_too_large
     add     x1, x22, x23
     add     x1, x1, #REQ_HDR
     cmp     x1, #MAX_FRAME
-    b.hi    .Lpr_bad_proto
+    b.hi    .Lpr_frame_too_large
     add     x24, x20, #REQ_HDR
     add     x25, x24, x22
     mov     x0, x24
@@ -178,6 +177,8 @@ _process_request:
     cmp     x26, #OP_HELLO
     b.ne    .Lpr_need_auth
     cbnz    x22, .Lpr_bad_proto
+    cbnz    x21, .Lpr_invalid_arg
+    cbnz    x23, .Lpr_invalid_arg
     bl      _op_hello
     b       .Lpr_set_status
 
@@ -258,12 +259,14 @@ _process_request:
 .Lpr_d2:
     cmp     x26, #OP_SECRET_INSPECT
     b.ne    .Lpr_d3
+    cbnz    x21, .Lpr_invalid_arg
     bl      _op_secret_inspect
     b       .Lpr_set_status
 
 .Lpr_d3:
     cmp     x26, #OP_SECRET_LIST
     b.ne    .Lpr_d4
+    cbnz    x21, .Lpr_invalid_arg
     bl      _op_secret_list
     b       .Lpr_set_status
 
@@ -294,55 +297,71 @@ _process_request:
 .Lpr_d8:
     cmp     x26, #OP_CAP_ISSUE
     b.ne    .Lpr_d9
+    cbnz    x21, .Lpr_invalid_arg
     bl      _op_cap_issue
     b       .Lpr_set_status
 
 .Lpr_d9:
     cmp     x26, #OP_CAP_LIST
     b.ne    .Lpr_d10
+    cbnz    x21, .Lpr_invalid_arg
     bl      _op_cap_list
     b       .Lpr_set_status
 
 .Lpr_d10:
     cmp     x26, #OP_CAP_REVOKE
     b.ne    .Lpr_d11
+    cbnz    x21, .Lpr_invalid_arg
     bl      _op_cap_revoke
     b       .Lpr_set_status
 
 .Lpr_d11:
     cmp     x26, #OP_CAP_ROTATE
     b.ne    .Lpr_d12
+    cbnz    x21, .Lpr_invalid_arg
     bl      _op_cap_rotate
     b       .Lpr_set_status
 
 .Lpr_d12:
     cmp     x26, #OP_CAP_INSPECT
     b.ne    .Lpr_d13
+    cbnz    x21, .Lpr_invalid_arg
     bl      _op_cap_inspect
     b       .Lpr_set_status
 
 .Lpr_d13:
     cmp     x26, #OP_AUDIT_VERIFY
     b.ne    .Lpr_d14
+    cbnz    x21, .Lpr_invalid_arg
+    cbnz    x23, .Lpr_invalid_arg
     bl      _op_audit_verify
     b       .Lpr_set_status
 
 .Lpr_d14:
     cmp     x26, #OP_AUDIT_TAIL
     b.ne    .Lpr_d15
+    cbnz    x21, .Lpr_invalid_arg
     bl      _op_audit_tail
     b       .Lpr_set_status
 
 .Lpr_d15:
     cmp     x26, #OP_AUDIT_HEAD
     b.ne    .Lpr_d16
+    cbnz    x21, .Lpr_invalid_arg
+    cbnz    x23, .Lpr_invalid_arg
     bl      _op_audit_head
     b       .Lpr_set_status
 
 .Lpr_d16:
     cmp     x26, #OP_SHUTDOWN
     b.ne    .Lpr_unsupported
+    cbnz    x21, .Lpr_invalid_arg
+    cbnz    x23, .Lpr_invalid_arg
     bl      _op_shutdown
+    b       .Lpr_set_status
+
+.Lpr_invalid_arg:
+    mov     w0, #E_INVALID_ARG
     b       .Lpr_set_status
 
 .Lpr_unsupported:
@@ -353,10 +372,23 @@ _process_request:
     mov     w0, #E_AUTH
     b       .Lpr_set_status
 
+.Lpr_frame_too_large:
+    mov     x0, #0
+    mov     x1, #0
+    bl      _build_who
+    ldr     w0, [x19, C_FLAGS]
+    orr     w0, w0, #C_FLAG_CLOSE
+    str     w0, [x19, C_FLAGS]
+    mov     w0, #E_FRAME_TOO_LARGE
+    b       .Lpr_set_status
+
 .Lpr_bad_proto:
     mov     x0, #0
     mov     x1, #0
     bl      _build_who
+    ldr     w0, [x19, C_FLAGS]
+    orr     w0, w0, #C_FLAG_CLOSE
+    str     w0, [x19, C_FLAGS]
     mov     w0, #E_PROTO
 
 .Lpr_set_status:
@@ -439,6 +471,11 @@ _process_request:
     adrp    x0, _g_stage_flag@PAGE
     add     x0, x0, _g_stage_flag@PAGEOFF
     str     wzr, [x0]
+    // 提交成功后擦除状态快照，防止已吊销/销毁的秘密密文与能力密钥残留在备份区。
+    adrp    x0, _g_state_backup@PAGE
+    add     x0, x0, _g_state_backup@PAGEOFF
+    ldr     x1, =4235264
+    bl      _secure_zero
 
 // 构造 32 字节响应头与响应体并写入连接写缓冲区。
 // 写入前清零全局响应体，完成后设置连接进入写状态，
@@ -463,6 +500,12 @@ _process_request:
     adrp    x0, _g_resp_len@PAGE
     add     x0, x0, _g_resp_len@PAGEOFF
     ldr     x28, [x0]
+    mov     x1, #(MAX_FRAME - RESP_HDR)
+    cmp     x28, x1
+    b.ls    .Lpr_rlen_ok
+    mov     x28, x1
+
+.Lpr_rlen_ok:
     add     x0, x27, #RS_BODYLEN
     mov     w1, w28
     bl      _be32_store
@@ -491,6 +534,8 @@ _process_request:
     str     xzr, [x19, C_WSENT]
     mov     w0, #C_WRITE
     str     w0, [x19, C_STATE]
+    cmp     x26, #OP_SHUTDOWN
+    b.ne    .Lpr_ret
     adrp    x0, _g_shutdown@PAGE
     add     x0, x0, _g_shutdown@PAGEOFF
     ldr     w0, [x0]

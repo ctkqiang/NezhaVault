@@ -63,11 +63,11 @@
 .equ A_BODY,            40
 
 // 内存秘密记录布局与单版本步长偏移。
-// 每个秘密记录保存名称、版本计数、活跃版本及若干版本密文结构。
+// 每个秘密记录保存名称（64 字节名称 + NUL 终止位）、版本计数、活跃版本及若干版本密文结构。
 .equ SEC_NAME,          0
-.equ SEC_VCOUNT,        64
-.equ SEC_ACTIVE,        68
-.equ SEC_USED,          72
+.equ SEC_VCOUNT,        68
+.equ SEC_ACTIVE,        72
+.equ SEC_USED,          76
 .equ SEC_VERS,          128
 .equ SEC_STRIDE,        65664
 
@@ -96,7 +96,7 @@
 .equ ST_REVOKED,        3
 .equ ST_DESTROYED,      4
 
-// 内存能力记录布局：标识、开发者标识、权限位、类型、时间、状态、前缀、指纹及包裹密钥。
+// 内存能力记录布局：标识、开发者标识、权限位、类型、时间、状态、前缀（64 字节 + NUL）、指纹及包裹密钥。
 // 固定 256 字节步长便于按索引快速定位能力记录。
 .equ CAP_STRIDE,        256
 .equ CAP_ID,            0
@@ -108,11 +108,11 @@
 .equ CAP_STATE,         72
 .equ CAP_USED,          76
 .equ CAP_PREFIX,        80
-.equ CAP_FP,            144
-.equ CAP_WNONCE,        176
-.equ CAP_WCT,           188
-.equ CAP_WTAG,          220
-.equ CAP_SIZE,          236
+.equ CAP_FP,            152
+.equ CAP_WNONCE,        184
+.equ CAP_WCT,           196
+.equ CAP_WTAG,          228
+.equ CAP_SIZE,          244
 
 // 能力状态与能力类型枚举值。
 // 鉴权和授权阶段会据此区分管理员能力与开发者能力。

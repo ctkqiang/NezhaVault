@@ -6,7 +6,9 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+INLINE_CODE_RE = re.compile(r"`[^`]*`")
+LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
@@ -28,11 +30,14 @@ def check_file(rel):
     path = os.path.join(ROOT, rel)
     if not os.path.isfile(path):
         return [f"{rel}: 文件不存在"]
-    text = open(path, encoding="utf-8").read()
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
     if not CJK_RE.search(text):
         errors.append(f"{rel}: 正文缺少中文内容")
+    stripped = INLINE_CODE_RE.sub("", FENCE_RE.sub("", text))
     base = os.path.dirname(path)
-    for match in LINK_RE.finditer(text):
+    root_real = os.path.realpath(ROOT)
+    for match in LINK_RE.finditer(stripped):
         target = match.group(1).strip().strip("<>")
         if not target:
             continue
@@ -41,8 +46,10 @@ def check_file(rel):
         target = target.split("#", 1)[0].strip()
         if not target:
             continue
-        resolved = os.path.normpath(os.path.join(base, target))
-        if not os.path.exists(resolved):
+        resolved = os.path.realpath(os.path.join(base, target))
+        if not resolved.startswith(root_real + os.sep) and resolved != root_real:
+            errors.append(f"{rel}: 链接越出仓库根目录: {target}")
+        elif not os.path.exists(resolved):
             errors.append(f"{rel}: 链接目标不存在: {target}")
     return errors
 

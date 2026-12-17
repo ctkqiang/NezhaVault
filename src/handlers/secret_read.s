@@ -310,6 +310,8 @@ _op_secret_inspect:
     bl      _version_ptr
     mov     x23, x0
     bl      _tlv_open_record
+    cmp     x0, #0
+    b.lt    .Linsp_ok
     mov     x24, x0
     mov     x0, x23
     bl      _put_secret_meta
@@ -420,6 +422,8 @@ _op_secret_list:
     bl      _list_match
     cbz     x0, .Llist_p2_next
     bl      _tlv_open_record
+    cmp     x0, #0
+    b.lt    .Llist_ok
     mov     x26, x0
     add     x0, x25, SEC_NAME
     bl      _strlen
