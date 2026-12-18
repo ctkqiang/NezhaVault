@@ -10,25 +10,27 @@ if [ "${1:-}" = "--raw" ]; then
     MODE="raw"
 fi
 
-if [ ! -x "$ROOT/build/nezha-vault" ] || [ ! -x "$ROOT/build/nezha-admin" ]; then
+if [ ! -x "$ROOT/build/nezha-vault" ] || [ ! -x "$ROOT/build/nezha-admin" ] || [ ! -x "$ROOT/build/nezha" ]; then
     make -C "$ROOT" build
 fi
 
+NEZHA_CLI="$ROOT/build/nezha"
+
 TMP="$(mktemp -d)"
 cleanup() {
-    NEZHA_HOME="$TMP" "$ROOT/nezha" stop >/dev/null 2>&1 || true
+    NEZHA_HOME="$TMP" "$NEZHA_CLI" stop >/dev/null 2>&1 || true
     rm -rf "$TMP"
 }
 trap cleanup EXIT
 
 NEZHA_HOME="$TMP" NEZHA_PASSPHRASE="demo-passphrase-1234" NEZHA_ITERATIONS=1000 \
-    "$ROOT/nezha" init >/dev/null
+    "$NEZHA_CLI" init >/dev/null
 NEZHA_HOME="$TMP" NEZHA_PASSPHRASE="demo-passphrase-1234" \
-    "$ROOT/nezha" start >/dev/null
-NEZHA_HOME="$TMP" "$ROOT/nezha" put testing "old-secret-v1" >/dev/null
-NEZHA_HOME="$TMP" "$ROOT/nezha" put testing "new-secret-v2" >/dev/null
+    "$NEZHA_CLI" start >/dev/null
+NEZHA_HOME="$TMP" "$NEZHA_CLI" put testing "old-secret-v1" >/dev/null
+NEZHA_HOME="$TMP" "$NEZHA_CLI" put testing "new-secret-v2" >/dev/null
 
-cap_out="$(NEZHA_HOME="$TMP" "$ROOT/nezha" cap-issue dev_demo read,deprecated_ok testing)"
+cap_out="$(NEZHA_HOME="$TMP" "$NEZHA_CLI" cap-issue dev_demo read,deprecated_ok testing)"
 cap_id="$(printf '%s\n' "$cap_out" | sed -n 's/^cap_id=//p')"
 cap_key="$(printf '%s\n' "$cap_out" | sed -n 's/^cap_key=//p')"
 

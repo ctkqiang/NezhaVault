@@ -125,5 +125,6 @@ jobs:
         run: |
           python3 --version
           python3 tests/check_docs.py
-          python3 -m py_compile tests/test_vault.py tests/check_docs.py
-          sh -n nezha
+          python3 -m py_compile tests/test_vault.py tests/check_docs.py packaging/build_packages.py
+          sh -n scripts/nezha
+          sh -n demo/run_all.sh

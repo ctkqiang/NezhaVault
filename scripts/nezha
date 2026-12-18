@@ -6,13 +6,21 @@
 
 set -eu
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-if [ -x "$ROOT/build/nezha-vault" ] || [ -f "$ROOT/Makefile" ]; then
-    VAULT_BIN="$ROOT/build/nezha-vault"
-    ADMIN_BIN="$ROOT/build/nezha-admin"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+PARENT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT=""
+if [ -f "$SCRIPT_DIR/Makefile" ]; then
+    REPO_ROOT="$SCRIPT_DIR"
+elif [ -f "$PARENT_DIR/Makefile" ]; then
+    REPO_ROOT="$PARENT_DIR"
+fi
+
+if [ -n "$REPO_ROOT" ]; then
+    VAULT_BIN="${NEZHA_VAULT_BIN:-$REPO_ROOT/build/nezha-vault}"
+    ADMIN_BIN="${NEZHA_ADMIN_BIN:-$REPO_ROOT/build/nezha-admin}"
 else
-    VAULT_BIN="${NEZHA_VAULT_BIN:-$(command -v nezha-vault 2>/dev/null || printf '%s' "$ROOT/nezha-vault")}"
-    ADMIN_BIN="${NEZHA_ADMIN_BIN:-$(command -v nezha-admin 2>/dev/null || printf '%s' "$ROOT/nezha-admin")}"
+    VAULT_BIN="${NEZHA_VAULT_BIN:-$(command -v nezha-vault 2>/dev/null || printf '%s' "$SCRIPT_DIR/nezha-vault")}"
+    ADMIN_BIN="${NEZHA_ADMIN_BIN:-$(command -v nezha-admin 2>/dev/null || printf '%s' "$SCRIPT_DIR/nezha-admin")}"
 fi
 
 NEZHA_HOME="${NEZHA_HOME:-$HOME/.nezha}"
@@ -27,7 +35,7 @@ usage() {
 哪吒密库（NezhaVault）· 极简命令行
 
 用法:
-  ./nezha <command> [args...]
+  nezha <command> [args...]
 
 生命周期:
   build                         构建汇编核心与命令行工具
@@ -66,17 +74,23 @@ EOF
 
 ensure_vault_bin() {
     if [ ! -x "$VAULT_BIN" ]; then
-        make -C "$ROOT" vault
+        if [ -n "$REPO_ROOT" ]; then
+            make -C "$REPO_ROOT" vault
+        else
+            echo "错误：未找到 nezha-vault 核心可执行文件（AArch64 汇编核心仅支持 Apple Silicon macOS；其他平台请使用 nezha-admin 连接远程/本地套接字）" >&2
+            exit 1
+        fi
     fi
 }
 
 ensure_admin_bin() {
     if [ ! -x "$ADMIN_BIN" ]; then
-        if ! command -v go >/dev/null 2>&1; then
-            echo "错误：未找到 go，无法构建 nezha-admin（也可直接通过 Unix 套接字 $SOCK 发送 NZV1 帧）" >&2
+        if [ -n "$REPO_ROOT" ] && command -v go >/dev/null 2>&1; then
+            make -C "$REPO_ROOT" admin
+        else
+            echo "错误：未找到 nezha-admin 可执行文件，请通过 brew / apt / pkg / choco 或 make install 安装" >&2
             exit 1
         fi
-        make -C "$ROOT" admin
     fi
 }
 
@@ -107,7 +121,11 @@ is_running() {
 }
 
 cmd_build() {
-    make -C "$ROOT" build
+    if [ -z "$REPO_ROOT" ]; then
+        echo "错误：当前 nezha 为已安装版本，无需在仓库外执行 build" >&2
+        exit 1
+    fi
+    make -C "$REPO_ROOT" build
 }
 
 cmd_init() {
@@ -151,7 +169,7 @@ EOF
     echo "初始化完成："
     echo "  存储文件: $STORE"
     echo "  凭据文件: $ENV_FILE (0600)"
-    echo "  下一步:   ./nezha start"
+    echo "  下一步:   nezha start"
 }
 
 cmd_start() {
@@ -162,7 +180,7 @@ cmd_start() {
         return 0
     fi
     if [ ! -f "$STORE" ]; then
-        echo "错误：尚未初始化密库，请先运行 ./nezha init" >&2
+        echo "错误：尚未初始化密库，请先运行 nezha init" >&2
         exit 2
     fi
     if [ -n "${NEZHA_PASSPHRASE:-}" ]; then
@@ -278,7 +296,11 @@ case "$cmd" in
         cmd_status
         ;;
     test|check)
-        make -C "$ROOT" check docs-check
+        if [ -z "$REPO_ROOT" ]; then
+            echo "错误：test 命令仅在源码仓库内可用" >&2
+            exit 1
+        fi
+        make -C "$REPO_ROOT" check docs-check
         ;;
     audit)
         ensure_admin_bin

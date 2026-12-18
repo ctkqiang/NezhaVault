@@ -34,28 +34,84 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 
 ---
 
-## 快速开始（3 步上手）
+## 安装（`brew` / `apt` / `pkg` / `choco`）
 
-环境要求：Apple Silicon（arm64）macOS、`clang`、`make`（可选 `go` 用于 `./nezha` 管理命令、`python3` 仅测试使用）。
+推送 `v*` 标签后，GitHub Actions 与 GitLab CI/CD 会自动构建并发布多平台安装包（`nezha`、`nezha-admin` 及 Apple Silicon 完整 `nezha-vault` 汇编核心）：
+
+### macOS / Linux（Homebrew）
 
 ```sh
-# 1. 构建汇编核心与命令行工具
-./nezha build
+# 方式 1：直接通过 Release 发布的 Formula 安装（自动匹配 Apple Silicon 完整套件 / Intel / Linux）
+brew install --formula https://github.com/ctkqiang/NezhaVault/releases/latest/download/nezhavault.rb
 
-# 2. 初始化密库并在后台启动服务（凭据自动以 0600 保存到 ~/.nezha/admin.env）
-./nezha init
-./nezha start
-
-# 3. 写入、总览（脱敏表格）、读取与签发开发者能力
-./nezha put api_key "sk-live-1234"
-./nezha all
-./nezha get api_key
-./nezha cap-issue worker1 read,inspect,list prod_
-./nezha audit
-./nezha stop
+# 方式 2：配置 Homebrew Tap 后安装
+brew tap ctkqiang/tap
+brew install nezhavault
 ```
 
-所有数据默认存放在 `~/.nezha/`（可通过 `NEZHA_HOME` 指定目录）。运行 `make install` 后可直接在任意目录使用全局命令 `nezha`。
+### Debian / Ubuntu（`apt`）
+
+```sh
+# amd64（ARM64 请替换为 _arm64.deb；将 VERSION 替换为最新版本号，如 1.0.0）
+VERSION=1.0.0
+curl -LO "https://github.com/ctkqiang/NezhaVault/releases/download/v${VERSION}/nezhavault_${VERSION}_amd64.deb"
+sudo apt install "./nezhavault_${VERSION}_amd64.deb"
+```
+
+### macOS 原生安装包（`.pkg`）与 FreeBSD（`pkg`）
+
+```sh
+# macOS (Apple Silicon .pkg，安装 nezha / nezha-vault / nezha-admin 到 /usr/local/bin)
+VERSION=1.0.0
+curl -LO "https://github.com/ctkqiang/NezhaVault/releases/download/v${VERSION}/nezhavault-v${VERSION}-darwin-arm64.pkg"
+sudo installer -pkg "nezhavault-v${VERSION}-darwin-arm64.pkg" -target /
+
+# FreeBSD (pkg，ARM64 请替换为 freebsd-arm64.pkg)
+fetch "https://github.com/ctkqiang/NezhaVault/releases/download/v${VERSION}/nezhavault-${VERSION}-freebsd-amd64.pkg"
+sudo pkg add "nezhavault-${VERSION}-freebsd-amd64.pkg"
+```
+
+### Windows（Chocolatey `choco`）
+
+```powershell
+# 从 Chocolatey 社区源安装（配置 CHOCO_API_KEY 发布后可用）
+choco install nezhavault -y
+
+# 或直接下载 GitHub / GitLab Release 中的 .nupkg 本地安装
+$ver = "1.0.0"
+curl.exe -LO "https://github.com/ctkqiang/NezhaVault/releases/download/v$ver/nezhavault.$ver.nupkg"
+choco install nezhavault -s . -y
+```
+
+### 从源码构建安装（Apple Silicon macOS）
+
+```sh
+make build && make install   # 安装 nezha / nezha-vault / nezha-admin 到 ~/.local/bin
+```
+
+---
+
+## 快速开始（3 步上手）
+
+安装完成后（或源码构建后使用 `./build/nezha`），仅需 3 步即可运行密库：
+
+```sh
+# 1. 初始化密库并在后台启动服务（凭据自动以 0600 保存到 ~/.nezha/admin.env）
+nezha init
+nezha start
+
+# 2. 写入、总览（脱敏表格）、读取与签发开发者能力
+nezha put api_key "sk-live-1234"
+nezha all
+nezha get api_key
+nezha cap-issue worker1 read,inspect,list prod_
+
+# 3. 审计验证与停止服务
+nezha audit
+nezha stop
+```
+
+所有数据默认存放在 `~/.nezha/`（可通过 `NEZHA_HOME` 指定目录）。
 
 ---
 
@@ -67,28 +123,28 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 
 ```sh
 # 写入新密钥（生成 v1）
-./nezha put api_key "sk-live-123456"
+nezha put api_key "sk-live-123456"
 
 # 再次写入同名密钥会自动生成 v2 并设为活跃版本，旧版本保留为 deprecated
-./nezha put api_key "sk-live-999999"
+nezha put api_key "sk-live-999999"
 
 # 可选：乐观锁写入（仅当当前最高版本为 2 时才允许写入 v3）
-./nezha put api_key "sk-live-v3" --cas 2
+nezha put api_key "sk-live-v3" --cas 2
 ```
 
 ### 2. 一键查看所有密钥（彩色脱敏表格，新旧版本同屏展示）
 
-`./nezha all` 仅调用只读元数据接口，**全程不传输、不解密明文**，默认按密钥分组同屏展示**最新版本（`★`）与所有旧版本（树形缩进）**的脱敏值（末四位掩码）、状态、版本号、更新时间与 SM3 摘要：
+`nezha all` 仅调用只读元数据接口，**全程不传输、不解密明文**，默认按密钥分组同屏展示**最新版本（`★`）与所有旧版本（树形缩进）**的脱敏值（末四位掩码）、状态、版本号、更新时间与 SM3 摘要：
 
 ```sh
-./nezha all                 # 默认同屏展示所有密钥的新旧全部版本
-./nezha all prod_           # 按前缀过滤
-./nezha all --active        # 精简模式：每个密钥仅显示当前活跃版本
-./nezha all --no-color      # 关闭 ANSI 配色（管道或日志场景自动关闭）
+nezha all                 # 默认同屏展示所有密钥的新旧全部版本
+nezha all prod_           # 按前缀过滤
+nezha all --active        # 精简模式：每个密钥仅显示当前活跃版本
+nezha all --no-color      # 关闭 ANSI 配色（管道或日志场景自动关闭）
 ```
 
 <p align="center">
-  <img src="docs/assets/carbon-all.svg" alt="./nezha all 彩色脱敏表格视图" width="880">
+  <img src="docs/assets/carbon-all.svg" alt="nezha all 彩色脱敏表格视图" width="880">
 </p>
 
 ### 3. 读取密钥值（支持 `key.version` 指定任意版本）
@@ -97,29 +153,29 @@ Go、C、C++、Python 与 Flutter 调用方直接连接 Unix 域套接字，通�
 
 ```sh
 # 读取当前活跃版本（默认最新版本，例如 v3）
-./nezha get testing
+nezha get testing
 
 # 仅输出原始字节（不附加换行，推荐用于脚本、管道与环境变量注入）
-./nezha get testing --raw
+nezha get testing --raw
 
 # 使用 key.version 直接读取指定版本（适合多项目同时使用旧值与新值）
-./nezha get testing.1 --raw       # 项目 A 读取旧值 (v1)
-./nezha get testing.2 --raw       # 项目 B 读取 v2
-./nezha get testing.3 --raw       # 项目 C 读取最新值 (v3)
+nezha get testing.1 --raw       # 项目 A 读取旧值 (v1)
+nezha get testing.2 --raw       # 项目 B 读取 v2
+nezha get testing.3 --raw       # 项目 C 读取最新值 (v3)
 
 # 直接注入到当前 Shell 环境变量或传给应用
-export API_KEY="$(./nezha get testing --raw)"
-export LEGACY_API_KEY="$(./nezha get testing.1 --raw)"
+export API_KEY="$(nezha get testing --raw)"
+export LEGACY_API_KEY="$(nezha get testing.1 --raw)"
 ```
 
-> 提示：同样支持 `./nezha deprecate testing.1`、`./nezha activate testing.2`、`./nezha revoke testing.1`、`./nezha destroy testing.1`。运行 `./nezha all` 默认即可同屏看到所有 `testing.1`、`testing.2`、`testing.3` 新旧版本。
+> 提示：同样支持 `nezha deprecate testing.1`、`nezha activate testing.2`、`nezha revoke testing.1`、`nezha destroy testing.1`。运行 `nezha all` 默认即可同屏看到所有 `testing.1`、`testing.2`、`testing.3` 新旧版本。
 
 ### 4. 只查看元数据（不暴露明文）
 
 ```sh
-./nezha list                    # 列出所有密钥名称及活跃版本
-./nezha list prod_              # 按前缀过滤列出密钥
-./nezha inspect api_key         # 查看全部版本的状态、时间、末四位与 SM3 摘要（无明文）
+nezha list                    # 列出所有密钥名称及活跃版本
+nezha list prod_              # 按前缀过滤列出密钥
+nezha inspect api_key         # 查看全部版本的状态、时间、末四位与 SM3 摘要（无明文）
 ```
 
 ### 5. 在生产应用中使用受限开发者能力读取
@@ -128,21 +184,21 @@ export LEGACY_API_KEY="$(./nezha get testing.1 --raw)"
 
 ```sh
 # 1) 管理员签发只读能力（仅允许访问 prod_ 开头的密钥；如需读取历史旧版本如 prod_api.1，加上 deprecated_ok）
-./nezha cap-issue worker1 read,inspect,list prod_
-./nezha cap-issue legacy_app read,deprecated_ok prod_
+nezha cap-issue worker1 read,inspect,list prod_
+nezha cap-issue legacy_app read,deprecated_ok prod_
 # 从输出中记下：
 #   cap_id=<16位十六进制>
 #   cap_key=<64位十六进制>（仅显示一次）
 
 # 2) 应用侧使用该开发者能力读取密钥值（新项目读活跃版本，旧项目用 key.1 读历史版本）
-./build/nezha-admin \
+nezha-admin \
   --socket ~/.nezha/nezha.sock \
   --dev worker1 \
   --cap-id <16位cap_id> \
   --cap-key <64位cap_key> \
   get prod_api_key --raw
 
-./build/nezha-admin \
+nezha-admin \
   --socket ~/.nezha/nezha.sock \
   --dev legacy_app \
   --cap-id <legacy_cap_id> \
@@ -151,25 +207,25 @@ export LEGACY_API_KEY="$(./nezha get testing.1 --raw)"
 
 # 也可以通过环境变量传递凭据（NEZHA_SOCKET / NEZHA_DEV_ID / NEZHA_CAP_ID / NEZHA_CAP_KEY）
 NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
-  ./build/nezha-admin get prod_api_key --raw
+  nezha-admin get prod_api_key --raw
 ```
 
-### 6. 全部 `./nezha` 命令速查表
+### 6. 全部 `nezha` 命令速查表
 
 | 分类 | 命令 | 说明 |
 | --- | --- | --- |
-| 生命周期 | `./nezha build` / `init` / `start` / `stop` / `restart` / `status` | 构建、初始化、启停与状态查看 |
-| 秘密总览与读写 | `./nezha all [prefix] [--active]` | 彩色 TUI 表格同屏查看新旧全部版本（脱敏值 + 时间戳） |
-| 秘密总览与读写 | `./nezha put <name> <value> [--cas N]` | 写入/轮换密钥，自动递增版本号 |
-| 秘密总览与读写 | `./nezha get <name>[.<ver>] [--raw]` | 读取活跃版本或用 `testing.1` 指定历史版本明文 |
-| 秘密总览与读写 | `./nezha list [prefix]` / `inspect <name>` | 查看纯元数据与 SM3 摘要 |
-| 版本状态控制 | `./nezha deprecate <name>.<ver>` / `activate <name>.<ver>` | 弃用或重新激活指定版本 |
-| 密码学擦除 | `./nezha revoke <name>.<ver>` / `destroy <name>[.<ver>]` | 吊销并擦除密文，或彻底销毁（省去版本销毁全部） |
-| 能力管理 | `./nezha cap-issue <dev> <scopes> [prefix]` | 签发开发者能力（`scopes` 支持 `read,inspect,list,write,all` 或十六进制） |
-| 能力管理 | `./nezha cap-list [dev]` / `cap-inspect <id>` / `cap-rotate <id>` / `cap-revoke <id>` | 列出、检查、轮换或吊销能力 |
-| 审计日志 | `./nezha audit` / `audit-verify` / `audit-head` / `audit-tail` | 校验哈希链完整性并查看最近审计记录 |
+| 生命周期 | `nezha init` / `start` / `stop` / `restart` / `status` | 初始化、启停与状态查看（源码仓库内还支持 `build` / `test`） |
+| 秘密总览与读写 | `nezha all [prefix] [--active]` | 彩色 TUI 表格同屏查看新旧全部版本（脱敏值 + 时间戳） |
+| 秘密总览与读写 | `nezha put <name> <value> [--cas N]` | 写入/轮换密钥，自动递增版本号 |
+| 秘密总览与读写 | `nezha get <name>[.<ver>] [--raw]` | 读取活跃版本或用 `testing.1` 指定历史版本明文 |
+| 秘密总览与读写 | `nezha list [prefix]` / `inspect <name>` | 查看纯元数据与 SM3 摘要 |
+| 版本状态控制 | `nezha deprecate <name>.<ver>` / `activate <name>.<ver>` | 弃用或重新激活指定版本 |
+| 密码学擦除 | `nezha revoke <name>.<ver>` / `destroy <name>[.<ver>]` | 吊销并擦除密文，或彻底销毁（省去版本销毁全部） |
+| 能力管理 | `nezha cap-issue <dev> <scopes> [prefix]` | 签发开发者能力（`scopes` 支持 `read,inspect,list,write,all` 或十六进制） |
+| 能力管理 | `nezha cap-list [dev]` / `cap-inspect <id>` / `cap-rotate <id>` / `cap-revoke <id>` | 列出、检查、轮换或吊销能力 |
+| 审计日志 | `nezha audit` / `audit-verify` / `audit-head` / `audit-tail` | 校验哈希链完整性并查看最近审计记录 |
 
-> 提示：即使服务停止、重启或异常被杀，已写入的密钥都已以全文件加密 `NZS2` 格式落盘在 `~/.nezha/store.nezha`，不会丢失；重新执行 `./nezha start` 输入口令即可恢复读取。
+> 提示：即使服务停止、重启或异常被杀，已写入的密钥都已以全文件加密 `NZS2` 格式落盘在 `~/.nezha/store.nezha`，不会丢失；重新执行 `nezha start` 输入口令即可恢复读取。
 
 ---
 
@@ -205,11 +261,12 @@ NEZHA_DEV_ID=worker1 NEZHA_CAP_ID=<cap_id> NEZHA_CAP_KEY=<cap_key> \
 ## 构建与常用命令
 
 ```sh
-make build      # 构建 build/nezha-vault 与 build/nezha-admin（默认目标，等同 make）
+make build      # 构建 build/nezha-vault、build/nezha-admin 与 build/nezha（默认目标，等同 make）
 make demo       # 在临时目录一键演示 init/start/put/get/cap-issue/audit/stop
 make vault      # 仅构建 build/nezha-vault（AArch64 汇编核心）
 make admin      # 仅构建 build/nezha-admin（可选 Go 调用工具）
-make cross      # 交叉编译 darwin/linux (arm64/amd64) 的 nezha-admin 到 build/dist/
+make cross      # 交叉编译 darwin/linux/windows/freebsd（8 平台）的 nezha-admin 到 build/dist/
+make package    # 生成 .tar.gz / .zip / .deb (apt) / .pkg (macOS & FreeBSD) / .nupkg (choco) / nezhavault.rb (brew)
 make install    # 安装 nezha / nezha-vault / nezha-admin 到 ~/.local/bin（支持 PREFIX=...）
 make lint       # 运行文档、脚本、Python 与 Go 格式/静态检查
 make test       # 运行密码学自检与原始套接字集成测试
@@ -248,8 +305,8 @@ make help       # 查看全部构建目标
 
 | 平台 | 配置文件 | 运行环境 | 自动化能力 |
 | --- | --- | --- | --- |
-| GitHub Actions | `.github/workflows/ci.yml`<br>`.github/workflows/pages.yml`<br>`.github/workflows/release.yml` | `macos-26`（arm64）与 `ubuntu-latest` | 汇编核心构建与 17 项集成测试、自动发布 **GitHub Pages**（`docs/`）、推送 `v*` 标签自动发布 **GitHub Release**（macOS 完整套件 + 4 平台 CLI + `SHA256SUMS.txt`） |
-| GitLab CI | `.gitlab-ci.yml` | 默认 Linux 共享 Runner（无需特殊标签）；设置 `MACOS_RUNNER_TAG` 后启用 macOS Runner | 文档/脚本/Go 静态检查、自动发布 **GitLab Pages**（`docs/` → `public/`）、推送 `v*` 标签自动上传 Package Registry 并创建 **GitLab Release**（4 平台 CLI + `SHA256SUMS.txt`，配置 macOS Runner 后自动附加汇编核心完整套件） |
+| GitHub Actions | `.github/workflows/ci.yml`<br>`.github/workflows/pages.yml`<br>`.github/workflows/release.yml` | `macos-26`（arm64）与 `ubuntu-latest` | 汇编核心构建与 17 项集成测试、自动发布 **GitHub Pages**（`docs/`）、推送 `v*` 标签自动发布 **GitHub Release**（`.tar.gz` / `.zip` / `.deb` / macOS & FreeBSD `.pkg` / `.nupkg` / Homebrew `nezhavault.rb` / `SHA256SUMS.txt`；配置 `HOMEBREW_TAP_TOKEN` / `CHOCO_API_KEY` 可自动同步 Tap 与 Chocolatey） |
+| GitLab CI | `.gitlab-ci.yml` | 默认 Linux 共享 Runner（无需特殊标签）；设置 `MACOS_RUNNER_TAG` 后启用 macOS Runner | 文档/脚本/Go 静态检查、自动发布 **GitLab Pages**（`docs/` → `public/`）、推送 `v*` 标签自动上传全套包管理器产物（`.deb` / `.pkg` / `.nupkg` / `nezhavault.rb` / 8 平台 CLI）到 Package Registry 并创建 **GitLab Release** |
 
 双端同步发版命令：
 
@@ -263,7 +320,7 @@ git push gitlab main v1.0.0
 
 ## 直接调用底层二进制（进阶）
 
-如果不需要 `./nezha` 包装脚本，也可以直接运行汇编核心 `build/nezha-vault`：
+如果不使用 `nezha` 包装脚本，也可以直接运行汇编核心 `build/nezha-vault`：
 
 ```sh
 # 交互初始化（关闭回显并二次确认）
@@ -369,7 +426,8 @@ exec 3<passphrase.txt
 ## 仓库布局
 
 ```text
-nezha                  极简一键命令行入口（build/init/start/stop/put/get/audit）
+scripts/nezha          极简命令行入口源码（构建时输出到 build/nezha，发布打包自动内置）
+packaging/             跨平台打包脚本（Homebrew / APT .deb / macOS & FreeBSD .pkg / Chocolatey .nupkg）
 src/common/            共享 Darwin 常量（sys.inc）与产品常量（nezha.inc）
 src/cli/main.s         程序入口、选项分派、输出辅助与密码学自检
 src/crypto/            sm3.s、kdf.s、aes.s、keys.s

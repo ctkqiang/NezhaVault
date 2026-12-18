@@ -1,6 +1,11 @@
 # GitHub Actions 自动化发布流水线：推送 v* 版本标签（例如 v1.0.0）时自动执行。
-# 在 macos-26 (arm64) 上构建并测试 AArch64 汇编核心，同时交叉编译 4 平台 nezha-admin CLI，
-# 生成压缩包与 SHA256SUMS.txt 后自动发布到 GitHub Releases。
+# 在 macos-26 (arm64) 上构建并测试 AArch64 汇编核心，同时交叉编译 8 平台 nezha-admin CLI，
+# 通过 packaging/build_packages.py 生成全部发布产物：
+#   - Homebrew Formula (nezhavault.rb)
+#   - Debian / Ubuntu APT (.deb: amd64 / arm64)
+#   - macOS 安装包 (.pkg: arm64) 与 FreeBSD pkg (.pkg: amd64 / arm64)
+#   - Windows Chocolatey (.nupkg) 与 Windows ZIP (amd64 / arm64)
+#   - 跨平台 .tar.gz 压缩包与 SHA256SUMS.txt
 
 name: Release
 
@@ -24,14 +29,14 @@ concurrency:
 
 jobs:
   release:
-    name: build & release (macos-26 arm64 + 4-platform CLI)
+    name: build & package (macos-26 arm64 + brew/apt/pkg/choco)
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: 确定发布标签
+      - name: 确定发布标签与语义版本号
         id: meta
         shell: bash
         run: |
@@ -40,10 +45,12 @@ jobs:
           if [ -z "$TAG" ]; then
             TAG="${GITHUB_REF_NAME}"
           fi
+          VER="${TAG#v}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Publishing release: ${TAG}"
+          echo "ver=${VER}" >> "$GITHUB_OUTPUT"
+          echo "Publishing release: ${TAG} (version ${VER})"
 
-      - name: 构建核心、交叉编译 CLI 并运行全量测试
+      - name: 构建汇编核心、运行全量测试并交叉编译 8 平台 CLI
         shell: bash
         run: |
           set -euo pipefail
@@ -53,35 +60,19 @@ jobs:
           make test
           make cross
 
-      - name: 打包发布产物与 SHA256 校验文件
+      - name: 生成多平台安装包（tar.gz / zip / deb / pkg / nupkg / Homebrew Formula）
         shell: bash
         env:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           rm -rf release-dist
-          mkdir -p release-dist
-
-          # 1. macOS arm64 完整套件（汇编核心 + CLI + ./nezha 入口）
-          pkg_full="release-dist/nezha-vault-${TAG}-darwin-arm64"
-          mkdir -p "$pkg_full"
-          cp build/nezha-vault build/nezha-admin nezha README.md "$pkg_full/"
-          chmod +x "$pkg_full/nezha-vault" "$pkg_full/nezha-admin" "$pkg_full/nezha"
-          tar -czf "release-dist/nezha-vault-${TAG}-darwin-arm64.tar.gz" -C release-dist "nezha-vault-${TAG}-darwin-arm64"
-          rm -rf "$pkg_full"
-
-          # 2. 四平台 nezha-admin CLI 独立包
-          for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do
-            pkg="release-dist/nezha-admin-${TAG}-${target}"
-            mkdir -p "$pkg"
-            cp "build/dist/nezha-admin-${target}" "$pkg/nezha-admin"
-            cp nezha README.md "$pkg/"
-            chmod +x "$pkg/nezha-admin" "$pkg/nezha"
-            tar -czf "release-dist/nezha-admin-${TAG}-${target}.tar.gz" -C release-dist "nezha-admin-${TAG}-${target}"
-            rm -rf "$pkg"
-          done
-
-          (cd release-dist && shasum -a 256 *.tar.gz > SHA256SUMS.txt)
+          python3 packaging/build_packages.py \
+            --tag "${TAG}" \
+            --dist-dir build/dist \
+            --out-dir release-dist \
+            --vault-bin build/nezha-vault \
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
           ls -lh release-dist/
           cat release-dist/SHA256SUMS.txt
 
@@ -90,28 +81,80 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.ver }}
         run: |
           set -euo pipefail
           NOTES=$(cat <<EOF
           ## 哪吒密库 (NezhaVault) ${TAG}
 
-          ### 发布产物
-          - \`nezha-vault-${TAG}-darwin-arm64.tar.gz\` — Apple Silicon (arm64 macOS) 完整套件（\`nezha-vault\` 汇编核心 + \`nezha-admin\` + \`nezha\`）
-          - \`nezha-admin-${TAG}-darwin-arm64.tar.gz\` — macOS arm64 命令行客户端
-          - \`nezha-admin-${TAG}-darwin-amd64.tar.gz\` — macOS amd64 命令行客户端
-          - \`nezha-admin-${TAG}-linux-arm64.tar.gz\` — Linux arm64 命令行客户端
-          - \`nezha-admin-${TAG}-linux-amd64.tar.gz\` — Linux amd64 命令行客户端
-          - \`SHA256SUMS.txt\` — 全部产物 SHA-256 校验和
+          ### 一键安装方式
 
-          ### 文档与测试报告
-          - GitHub Pages: https://ctkqiang.github.io/NezhaVault/
+          - **Homebrew (macOS / Linux)**
+            \`\`\`sh
+            brew install --formula https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/nezhavault.rb
+            \`\`\`
+          - **macOS 原生安装包 (`.pkg`, Apple Silicon)**
+            \`\`\`sh
+            curl -LO https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/nezhavault-${TAG}-darwin-arm64.pkg
+            sudo installer -pkg nezhavault-${TAG}-darwin-arm64.pkg -target /
+            \`\`\`
+          - **Debian / Ubuntu (`apt`)**
+            \`\`\`sh
+            curl -LO https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/nezhavault_${VER}_amd64.deb
+            sudo apt install ./nezhavault_${VER}_amd64.deb
+            \`\`\`
+          - **FreeBSD (`pkg`)**
+            \`\`\`sh
+            fetch https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/nezhavault-${VER}-freebsd-amd64.pkg
+            sudo pkg add nezhavault-${VER}-freebsd-amd64.pkg
+            \`\`\`
+          - **Windows (`choco`)**
+            \`\`\`powershell
+            curl.exe -LO https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/nezhavault.${VER}.nupkg
+            choco install nezhavault -s . -y
+            \`\`\`
+
+          ### 在线文档
+          - https://www.ctkqiang.xin/NezhaVault/
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-dist/*.tar.gz release-dist/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" release-dist/* --clobber
           else
-            gh release create "$TAG" release-dist/*.tar.gz release-dist/SHA256SUMS.txt \
+            gh release create "$TAG" release-dist/* \
               --title "哪吒密库 NezhaVault ${TAG}" \
               --notes "$NOTES" \
               --generate-notes
           fi
+
+      - name: 自动同步 Homebrew Tap（如已配置 HOMEBREW_TAP_TOKEN）
+        if: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        shell: bash
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'ctkqiang/homebrew-tap' }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" /tmp/homebrew-tap
+          mkdir -p /tmp/homebrew-tap/Formula
+          cp release-dist/nezhavault.rb /tmp/homebrew-tap/Formula/nezhavault.rb
+          cd /tmp/homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/nezhavault.rb
+          git diff --cached --quiet || (git commit -m "nezhavault ${TAG}" && git push origin HEAD)
+
+      - name: 自动推送 Chocolatey（如已配置 CHOCO_API_KEY）
+        if: ${{ secrets.CHOCO_API_KEY != '' }}
+        shell: bash
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+          VER: ${{ steps.meta.outputs.ver }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            -X PUT \
+            -H "X-NuGet-ApiKey: ${CHOCO_API_KEY}" \
+            -F "package=@release-dist/nezhavault.${VER}.nupkg" \
+            "https://push.chocolatey.org/api/v2/package"

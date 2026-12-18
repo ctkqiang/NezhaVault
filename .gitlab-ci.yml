@@ -1,8 +1,9 @@
 # GitLab CI：
 #   - 默认 Linux 共享 Runner：文档/脚本检查、Go 工具静态检查、GitLab Pages 部署（main）、
-#     以及 v* 标签自动打包 4 平台 nezha-admin CLI 并发布 GitLab Release。
+#     以及 v* 标签自动交叉编译 8 平台 CLI 并打包 .tar.gz / .zip / .deb / .pkg / .nupkg / Homebrew Formula，
+#     上传到 GitLab Generic Package Registry 并创建 GitLab Release。
 #   - 若仓库配置了 macOS arm64 Runner（Settings -> CI/CD -> Variables 设置 MACOS_RUNNER_TAG），
-#     自动启用完整的 AArch64 汇编核心构建、集成测试与 macOS 完整套件发布。
+#     自动启用完整的 AArch64 汇编核心构建、集成测试与 macOS 完整套件（.tar.gz + .pkg）发布。
 
 workflow:
   rules:
@@ -27,8 +28,8 @@ docs:
   script:
     - python3 --version
     - python3 tests/check_docs.py
-    - python3 -m py_compile tests/test_vault.py tests/check_docs.py
-    - sh -n nezha
+    - python3 -m py_compile tests/test_vault.py tests/check_docs.py packaging/build_packages.py
+    - sh -n scripts/nezha
     - sh -n demo/run_all.sh
 
 go-tool:
@@ -52,6 +53,8 @@ go-tool:
     - go vet ./...
     - GOOS=darwin GOARCH=arm64 go build -trimpath -o /dev/null .
     - GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null .
+    - GOOS=windows GOARCH=amd64 go build -trimpath -o /dev/null .
+    - GOOS=freebsd GOARCH=amd64 go build -trimpath -o /dev/null .
 
 assembly:
   stage: test
@@ -110,8 +113,8 @@ pages:
     paths:
       - public
 
-# 标签发布（阶段 1）：在默认 Linux Runner 上交叉编译 4 平台 nezha-admin CLI 并上传到 Generic Package Registry。
-release-cli:
+# 标签发布（阶段 1）：交叉编译 8 平台 nezha-admin CLI。
+release-cross:
   stage: package
   image: golang:1.22-bookworm
   timeout: 15m
@@ -122,34 +125,76 @@ release-cli:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v/'
   script:
-    - rm -rf release-dist
-    - mkdir -p release-dist build/dist
+    - mkdir -p build/dist
     - |
-      for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+      for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64; do
         os="${target%/*}"
         arch="${target#*/}"
-        out="build/dist/nezha-admin-${os}-${arch}"
+        ext=""
+        if [ "$os" = "windows" ]; then ext=".exe"; fi
+        out="build/dist/nezha-admin-${os}-${arch}${ext}"
         (cd tools/nezha-admin && GOOS="$os" GOARCH="$arch" go build -trimpath -o "../../$out" .)
-        pkg="release-dist/nezha-admin-${CI_COMMIT_TAG}-${os}-${arch}"
-        mkdir -p "$pkg"
-        cp "$out" "$pkg/nezha-admin"
-        cp nezha README.md "$pkg/"
-        chmod +x "$pkg/nezha-admin" "$pkg/nezha"
-        tar -czf "release-dist/nezha-admin-${CI_COMMIT_TAG}-${os}-${arch}.tar.gz" -C release-dist "nezha-admin-${CI_COMMIT_TAG}-${os}-${arch}"
-        rm -rf "$pkg"
       done
-    - (cd release-dist && sha256sum *.tar.gz > SHA256SUMS.txt)
+    - ls -lh build/dist/
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - build/dist/
+
+# 标签发布（阶段 2）：生成 .tar.gz / .zip / .deb / .pkg / .nupkg / nezhavault.rb 并上传到 Package Registry。
+release-cli:
+  stage: package
+  image: python:3.12-slim-bookworm
+  timeout: 15m
+  needs:
+    - job: release-cross
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v/'
+  script:
+    - rm -rf release-dist
+    - python3 packaging/build_packages.py --tag "${CI_COMMIT_TAG}" --dist-dir build/dist --out-dir release-dist --base-url "${PACKAGE_REGISTRY_URL}"
     - cat release-dist/SHA256SUMS.txt
     - |
-      for f in release-dist/*.tar.gz release-dist/SHA256SUMS.txt; do
-        name="$(basename "$f")"
-        curl --fail --silent --show-error \
-          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-          --upload-file "$f" \
-          "${PACKAGE_REGISTRY_URL}/${name}"
-      done
+      python3 - <<'PY'
+      import os, pathlib, urllib.request
 
-# 标签发布（阶段 2）：创建正式 GitLab Release 并挂载 4 平台 CLI 与校验文件下载链接。
+      base = os.environ["PACKAGE_REGISTRY_URL"].rstrip("/")
+      token = os.environ["CI_JOB_TOKEN"]
+      for path in sorted(pathlib.Path("release-dist").iterdir()):
+          if not path.is_file():
+              continue
+          url = f"{base}/{path.name}"
+          req = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
+          req.add_header("JOB-TOKEN", token)
+          with urllib.request.urlopen(req) as resp:
+              print(f"Uploaded {path.name} -> HTTP {resp.status}")
+      PY
+    - |
+      if [ -n "${CHOCO_API_KEY:-}" ]; then
+        python3 - <<'PY'
+      import os, pathlib, urllib.request
+
+      ver = os.environ["CI_COMMIT_TAG"].lstrip("vV")
+      pkg = pathlib.Path("release-dist") / f"nezhavault.{ver}.nupkg"
+      boundary = "----NezhaVaultChocoBoundary"
+      body = (
+          f"--{boundary}\r\n"
+          f'Content-Disposition: form-data; name="package"; filename="{pkg.name}"\r\n'
+          f"Content-Type: application/octet-stream\r\n\r\n"
+      ).encode() + pkg.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+      req = urllib.request.Request("https://push.chocolatey.org/api/v2/package", data=body, method="PUT")
+      req.add_header("X-NuGet-ApiKey", os.environ["CHOCO_API_KEY"])
+      req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+      with urllib.request.urlopen(req) as resp:
+          print(f"Pushed Chocolatey package -> HTTP {resp.status}")
+      PY
+      fi
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - release-dist/
+
+# 标签发布（阶段 3）：创建正式 GitLab Release 并挂载全部包管理器产物链接。
 release:
   stage: release
   image: registry.gitlab.com/gitlab-org/release-cli:latest
@@ -159,34 +204,33 @@ release:
     - if: '$CI_COMMIT_TAG =~ /^v/'
   script:
     - echo "Creating GitLab Release for ${CI_COMMIT_TAG}"
-  release:
-    tag_name: "$CI_COMMIT_TAG"
-    name: "哪吒密库 NezhaVault $CI_COMMIT_TAG"
-    description: |
-      ## 哪吒密库 (NezhaVault) $CI_COMMIT_TAG
+    - |
+      VER="${CI_COMMIT_TAG#v}"
+      release-cli create \
+        --name "哪吒密库 NezhaVault ${CI_COMMIT_TAG}" \
+        --tag-name "${CI_COMMIT_TAG}" \
+        --description "## 哪吒密库 (NezhaVault) ${CI_COMMIT_TAG}
 
-      - 4 平台 `nezha-admin` CLI 压缩包与 `SHA256SUMS.txt` 已自动发布到 GitLab Package Registry。
-      - 若仓库配置了 `MACOS_RUNNER_TAG`，Apple Silicon 完整套件（含 `nezha-vault` 汇编核心）也将自动附加到本 Release。
-      - 在线文档与测试报告：https://ctkqiang.gitlab.io/NezhaVault/
-    assets:
-      links:
-        - name: "nezha-admin-${CI_COMMIT_TAG}-darwin-arm64.tar.gz"
-          url: "${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-darwin-arm64.tar.gz"
-          link_type: "package"
-        - name: "nezha-admin-${CI_COMMIT_TAG}-darwin-amd64.tar.gz"
-          url: "${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-darwin-amd64.tar.gz"
-          link_type: "package"
-        - name: "nezha-admin-${CI_COMMIT_TAG}-linux-arm64.tar.gz"
-          url: "${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-linux-arm64.tar.gz"
-          link_type: "package"
-        - name: "nezha-admin-${CI_COMMIT_TAG}-linux-amd64.tar.gz"
-          url: "${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-linux-amd64.tar.gz"
-          link_type: "package"
-        - name: "SHA256SUMS.txt"
-          url: "${PACKAGE_REGISTRY_URL}/SHA256SUMS.txt"
-          link_type: "other"
+      - **Homebrew**: \`brew install --formula ${PACKAGE_REGISTRY_URL}/nezhavault.rb\`
+      - **Debian / Ubuntu (apt)**: 下载 \`nezhavault_${VER}_amd64.deb\` 或 \`arm64.deb\` 后执行 \`sudo apt install ./nezhavault_${VER}_amd64.deb\`
+      - **FreeBSD (pkg)**: 下载 \`nezhavault-${VER}-freebsd-amd64.pkg\` 后执行 \`sudo pkg add ./nezhavault-${VER}-freebsd-amd64.pkg\`
+      - **Windows (choco)**: 下载 \`nezhavault.${VER}.nupkg\` 后执行 \`choco install nezhavault -s . -y\`
+      - 在线文档：https://www.ctkqiang.xin/NezhaVault/" \
+        --assets-link "{\"name\":\"nezhavault.rb (Homebrew Formula)\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezhavault.rb\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezhavault_${VER}_amd64.deb (APT amd64)\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezhavault_${VER}_amd64.deb\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezhavault_${VER}_arm64.deb (APT arm64)\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezhavault_${VER}_arm64.deb\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezhavault-${VER}-freebsd-amd64.pkg (FreeBSD pkg amd64)\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezhavault-${VER}-freebsd-amd64.pkg\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezhavault-${VER}-freebsd-arm64.pkg (FreeBSD pkg arm64)\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezhavault-${VER}-freebsd-arm64.pkg\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezhavault.${VER}.nupkg (Chocolatey)\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezhavault.${VER}.nupkg\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezha-admin-${CI_COMMIT_TAG}-windows-amd64.zip\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-windows-amd64.zip\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezha-admin-${CI_COMMIT_TAG}-windows-arm64.zip\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-windows-arm64.zip\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezha-admin-${CI_COMMIT_TAG}-darwin-arm64.tar.gz\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-darwin-arm64.tar.gz\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezha-admin-${CI_COMMIT_TAG}-darwin-amd64.tar.gz\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-darwin-amd64.tar.gz\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezha-admin-${CI_COMMIT_TAG}-linux-arm64.tar.gz\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-linux-arm64.tar.gz\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"nezha-admin-${CI_COMMIT_TAG}-linux-amd64.tar.gz\",\"url\":\"${PACKAGE_REGISTRY_URL}/nezha-admin-${CI_COMMIT_TAG}-linux-amd64.tar.gz\",\"link_type\":\"package\"}" \
+        --assets-link "{\"name\":\"SHA256SUMS.txt\",\"url\":\"${PACKAGE_REGISTRY_URL}/SHA256SUMS.txt\",\"link_type\":\"other\"}"
 
-# 标签发布（可选 macOS 阶段）：配置了 MACOS_RUNNER_TAG 时，打包并附加 arm64 macOS 汇编核心完整套件。
+# 标签发布（可选 macOS 阶段）：配置了 MACOS_RUNNER_TAG 时，打包并附加 arm64 macOS 汇编核心完整套件（.tar.gz + .pkg）。
 release-macos:
   stage: deploy
   tags:
@@ -194,28 +238,29 @@ release-macos:
   image: ${MACOS_IMAGE:-macos-26-xcode-26}
   needs:
     - job: assembly
+    - job: release-cross
     - job: release
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v/ && $MACOS_RUNNER_TAG'
   script:
     - make build
     - rm -rf release-dist
-    - pkg="release-dist/nezha-vault-${CI_COMMIT_TAG}-darwin-arm64"
-    - mkdir -p "$pkg"
-    - cp build/nezha-vault build/nezha-admin nezha README.md "$pkg/"
-    - chmod +x "$pkg/nezha-vault" "$pkg/nezha-admin" "$pkg/nezha"
-    - tar -czf "release-dist/nezha-vault-${CI_COMMIT_TAG}-darwin-arm64.tar.gz" -C release-dist "nezha-vault-${CI_COMMIT_TAG}-darwin-arm64"
+    - python3 packaging/build_packages.py --tag "${CI_COMMIT_TAG}" --dist-dir build/dist --out-dir release-dist --vault-bin build/nezha-vault --base-url "${PACKAGE_REGISTRY_URL}"
     - |
-      name="nezha-vault-${CI_COMMIT_TAG}-darwin-arm64.tar.gz"
-      url="${PACKAGE_REGISTRY_URL}/${name}"
-      curl --fail --silent --show-error \
-        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-        --upload-file "release-dist/${name}" \
-        "$url"
-      curl --fail --silent --show-error \
-        --request POST \
-        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-        --data "name=${name}" \
-        --data "url=${url}" \
-        --data "link_type=package" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links"
+      for name in "nezha-vault-${CI_COMMIT_TAG}-darwin-arm64.tar.gz" "nezhavault-${CI_COMMIT_TAG}-darwin-arm64.pkg" "nezhavault.rb"; do
+        [ -f "release-dist/${name}" ] || continue
+        url="${PACKAGE_REGISTRY_URL}/${name}"
+        curl --fail --silent --show-error \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --upload-file "release-dist/${name}" \
+          "$url"
+        if [ "$name" != "nezhavault.rb" ]; then
+          curl --fail --silent --show-error \
+            --request POST \
+            --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+            --data "name=${name}" \
+            --data "url=${url}" \
+            --data "link_type=package" \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${CI_COMMIT_TAG}/assets/links"
+        fi
+      done
