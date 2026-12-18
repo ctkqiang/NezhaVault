@@ -429,3 +429,25 @@ make go-tool
 - [`docs/KEYS_AND_CAPABILITIES.md`](docs/KEYS_AND_CAPABILITIES.md) — 口令、密钥层级、AAD 标签、能力授权、权限范围与重放控制。
 - [`docs/AUDIT_PIPELINE.md`](docs/AUDIT_PIPELINE.md) — 审计记录布局、哈希链构造、回复前持久化流水线与停机策略。
 - [`docs/STORE_FORMAT.md`](docs/STORE_FORMAT.md) — `store.nezha` 全文件加密 `NZS2` 容器、4096 字节分桶填充、内层 `key=value` 记录、SM3 键值摘要、双层完整性认证与原子持久化。
+
+---
+
+<div align="center">
+
+<h2>支持</h2>
+
+<p>如果您觉得本项目对您有帮助，欢迎请我喝杯咖啡</p>
+<p><sub>您的支持是我持续维护和改进的动力</sub></p>
+
+<br/>
+
+<strong>微信扫码捐赠</strong><br/><br/>
+<img src="https://raw.gitcode.com/ctkqiang_sr/ctkqiang_sr/raw/main/mm_reward_qrcode_1778988737577.png"
+     alt="微信扫码捐赠"
+     width="240"
+     style="border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);" />
+
+<br/>
+<br/>
+
+</div>
