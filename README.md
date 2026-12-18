@@ -1,12 +1,16 @@
-# 哪吒密库
-
-> 哪吒密库（NezhaVault）：自托管、零 GUI 的秘密仓库引擎，AArch64 汇编核心，直接使用原始二进制帧通信。
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="哪吒密库 NezhaVault" width="880">
+</p>
 
 <p align="center">
-  <a href="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml"><img src="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://gitlab.com/ctkqiang/NezhaVault/-/pipelines"><img src="https://gitlab.com/ctkqiang/NezhaVault/badges/main/pipeline.svg" alt="GitLab CI"></a>
-  <a href="https://ctkqiang.github.io/NezhaVault/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-C8232C?style=flat" alt="GitHub Pages"></a>
-  <a href="https://ctkqiang.gitlab.io/NezhaVault/"><img src="https://img.shields.io/badge/Docs-GitLab%20Pages-D4A359?style=flat" alt="GitLab Pages"></a>
+  自托管、零 GUI 的秘密仓库引擎，AArch64 汇编核心，直接使用原始二进制帧通信。
+</p>
+
+<p align="center">
+  <a href="https://github.com/ctkqiang/NezhaVault/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ctkqiang/NezhaVault/ci.yml?branch=main&amp;label=GitHub%20CI&amp;logo=github&amp;style=flat" alt="GitHub CI"></a>
+  <a href="https://gitlab.com/ctkqiang/NezhaVault/-/pipelines"><img src="https://img.shields.io/gitlab/pipeline-status/ctkqiang/NezhaVault?branch=main&amp;label=GitLab%20CI&amp;logo=gitlab&amp;style=flat" alt="GitLab CI"></a>
+  <a href="https://www.ctkqiang.xin/NezhaVault/"><img src="https://img.shields.io/badge/Docs-GitHub%20Pages-C8232C?logo=github&amp;style=flat" alt="GitHub Pages"></a>
+  <a href="https://ctkqiang.gitlab.io/NezhaVault/"><img src="https://img.shields.io/badge/Docs-GitLab%20Pages-D4A359?logo=gitlab&amp;style=flat" alt="GitLab Pages"></a>
 </p>
 
 <p align="center">
@@ -219,7 +223,7 @@ make help       # 查看全部构建目标
 
 ## 测试与验证报告
 
-完整交互式 HTML 文档与全量测试矩阵见在线文档站：**[GitHub Pages](https://ctkqiang.github.io/NezhaVault/)** · **[GitLab Pages](https://ctkqiang.gitlab.io/NezhaVault/)**（源码位于 [`docs/index.html`](docs/index.html)，推送 `main` 时由 GitHub Actions 与 GitLab Pages 双端自动部署）。
+完整交互式 HTML 文档与全量测试矩阵见在线文档站：**[GitHub Pages](https://www.ctkqiang.xin/NezhaVault/)** · **[GitLab Pages](https://ctkqiang.gitlab.io/NezhaVault/)**（源码位于 [`docs/index.html`](docs/index.html)，推送 `main` 时由 GitHub Actions 与 GitLab Pages 双端自动部署）。
 
 以下为 Apple Silicon (`arm64` macOS) 实测结果汇总：
 

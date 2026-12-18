@@ -1,0 +1,239 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="260" viewBox="0 0 960 260" role="img" aria-label="哪吒密库 NezhaVault — AArch64 Assembly Secret Vault">
+  <defs>
+    <linearGradient id="bannerBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141016"/>
+      <stop offset="52%" stop-color="#0B090C"/>
+      <stop offset="100%" stop-color="#120E12"/>
+    </linearGradient>
+
+    <linearGradient id="bannerBorder" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D4A359" stop-opacity="0.5"/>
+      <stop offset="50%" stop-color="#C8232C" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#D4A359" stop-opacity="0.5"/>
+    </linearGradient>
+
+    <linearGradient id="inkRule" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D4A359" stop-opacity="0.75"/>
+      <stop offset="38%" stop-color="#C8232C" stop-opacity="0.85"/>
+      <stop offset="78%" stop-color="#D4A359" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#D4A359" stop-opacity="0"/>
+    </linearGradient>
+
+    <radialGradient id="cinnabarGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#C8232C" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#C8232C" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#09080A" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="bronzeMetal" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#F0D29C"/>
+      <stop offset="38%" stop-color="#D4A359"/>
+      <stop offset="72%" stop-color="#9A6D2D"/>
+      <stop offset="100%" stop-color="#E2BA78"/>
+    </linearGradient>
+
+    <linearGradient id="goldBright" x1="25%" y1="0%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#F6DFB3"/>
+      <stop offset="48%" stop-color="#D4A359"/>
+      <stop offset="100%" stop-color="#9D7231"/>
+    </linearGradient>
+
+    <linearGradient id="cinnabarPrimary" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E5353F"/>
+      <stop offset="55%" stop-color="#C8232C"/>
+      <stop offset="100%" stop-color="#8A141C"/>
+    </linearGradient>
+
+    <linearGradient id="cinnabarDeep" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A81B23"/>
+      <stop offset="100%" stop-color="#610D13"/>
+    </linearGradient>
+
+    <radialGradient id="vaultCore" cx="50%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#1B161C"/>
+      <stop offset="100%" stop-color="#09080A"/>
+    </radialGradient>
+
+    <pattern id="inkGrain" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="0.8" fill="#D4A359" fill-opacity="0.075"/>
+    </pattern>
+
+    <clipPath id="cardClip">
+      <rect x="2" y="2" width="956" height="256" rx="15"/>
+    </clipPath>
+
+    <style>
+      .eyebrow {
+        font-family: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 2.6px;
+        fill: #D4A359;
+      }
+      .title-zh {
+        font-family: 'Noto Serif SC', 'Songti SC', 'STSong', 'Source Han Serif SC', Georgia, serif;
+        font-size: 52px;
+        font-weight: 900;
+        letter-spacing: 5px;
+        fill: #F2ECE1;
+      }
+      .seal-char {
+        font-family: 'Noto Serif SC', 'Songti SC', 'STSong', serif;
+        font-size: 20px;
+        font-weight: 700;
+        fill: #C8232C;
+      }
+      .wordmark-en {
+        font-family: 'Inter', 'SF Pro Display', -apple-system, 'Helvetica Neue', sans-serif;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 8px;
+        fill: #D4A359;
+      }
+      .telemetry {
+        font-family: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.6px;
+        fill: #968C80;
+      }
+      .marginalia {
+        font-family: 'Noto Serif SC', 'Songti SC', 'STSong', serif;
+        font-size: 12px;
+        font-weight: 600;
+        fill: #968C80;
+        fill-opacity: 0.85;
+      }
+    </style>
+  </defs>
+
+  <!-- Main framed obsidian lacquer canvas -->
+  <rect x="2" y="2" width="956" height="256" rx="15" fill="url(#bannerBg)" stroke="url(#bannerBorder)" stroke-width="1.4"/>
+  <rect x="2" y="2" width="956" height="256" rx="15" fill="url(#inkGrain)"/>
+
+  <!-- Background ambient geometry (clipped inside card) -->
+  <g clip-path="url(#cardClip)">
+    <!-- Ambient emblem aura on left -->
+    <circle cx="142" cy="130" r="136" fill="url(#cinnabarGlow)"/>
+
+    <!-- Subtle right-side Qiankun drafting circles & Hun Tian Ling silk waves -->
+    <g opacity="0.55">
+      <circle cx="818" cy="130" r="148" fill="none" stroke="#D4A359" stroke-width="0.9" stroke-opacity="0.22"/>
+      <circle cx="818" cy="130" r="118" fill="none" stroke="#C8232C" stroke-width="1" stroke-dasharray="5 7" stroke-opacity="0.32"/>
+      <circle cx="818" cy="130" r="82" fill="none" stroke="#D4A359" stroke-width="0.7" stroke-opacity="0.18"/>
+      <path d="M 590 245 C 685 152, 785 190, 956 48" fill="none" stroke="#C8232C" stroke-width="1.5" stroke-opacity="0.42"/>
+      <path d="M 635 260 C 730 184, 815 206, 958 98" fill="none" stroke="#D4A359" stroke-width="0.9" stroke-opacity="0.32"/>
+    </g>
+
+    <!-- Subtle top highlight hairline -->
+    <line x1="80" y1="3" x2="880" y2="3" stroke="#E8C589" stroke-width="1" stroke-opacity="0.24"/>
+  </g>
+
+  <!-- Left: NezhaVault Emblem (scaled cleanly from 512x512 coordinates into 184x184 at center 142,130) -->
+  <g transform="translate(50, 38) scale(0.359375)">
+    <circle cx="256" cy="256" r="192" fill="#0B090C" fill-opacity="0.75"/>
+    <circle cx="256" cy="256" r="188" fill="none" stroke="#D4A359" stroke-width="2" stroke-opacity="0.32"/>
+    <circle cx="256" cy="256" r="172" fill="none" stroke="url(#bronzeMetal)" stroke-width="12"/>
+    <circle cx="256" cy="256" r="158" fill="none" stroke="#E8C589" stroke-width="1.6" stroke-opacity="0.38"/>
+
+    <!-- Dial ticks -->
+    <g stroke-linecap="round">
+      <g stroke="#F2ECE1" stroke-width="4" stroke-opacity="0.9">
+        <line x1="256" y1="58" x2="256" y2="96"/>
+        <line x1="256" y1="416" x2="256" y2="454"/>
+        <line x1="58" y1="256" x2="96" y2="256"/>
+        <line x1="416" y1="256" x2="454" y2="256"/>
+      </g>
+      <g stroke="#D4A359" stroke-width="2.8" stroke-opacity="0.85">
+        <line x1="371" y1="141" x2="389" y2="123"/>
+        <line x1="371" y1="371" x2="389" y2="389"/>
+        <line x1="141" y1="371" x2="123" y2="389"/>
+        <line x1="141" y1="141" x2="123" y2="123"/>
+      </g>
+    </g>
+
+    <!-- Dashed cinnabar ring -->
+    <circle cx="256" cy="256" r="138" fill="none" stroke="#C8232C" stroke-width="3.2" stroke-dasharray="11 8" stroke-opacity="0.88"/>
+
+    <!-- Diagonal lotus petals -->
+    <g fill="url(#cinnabarDeep)" stroke="#D4A359" stroke-width="2.2" stroke-opacity="0.78">
+      <path d="M 256 122 C 276 156 281 182 256 206 C 231 182 236 156 256 122 Z" transform="rotate(45 256 256)"/>
+      <path d="M 256 122 C 276 156 281 182 256 206 C 231 182 236 156 256 122 Z" transform="rotate(135 256 256)"/>
+      <path d="M 256 122 C 276 156 281 182 256 206 C 231 182 236 156 256 122 Z" transform="rotate(225 256 256)"/>
+      <path d="M 256 122 C 276 156 281 182 256 206 C 231 182 236 156 256 122 Z" transform="rotate(315 256 256)"/>
+    </g>
+
+    <!-- Cardinal lotus spear petals -->
+    <g>
+      <g>
+        <path d="M 256 102 C 284 144 288 180 256 208 C 224 180 228 144 256 102 Z" fill="url(#cinnabarPrimary)" stroke="url(#bronzeMetal)" stroke-width="2.6"/>
+        <line x1="256" y1="116" x2="256" y2="190" stroke="#F0D29C" stroke-width="1.8" stroke-opacity="0.7"/>
+      </g>
+      <g transform="rotate(90 256 256)">
+        <path d="M 256 102 C 284 144 288 180 256 208 C 224 180 228 144 256 102 Z" fill="url(#cinnabarPrimary)" stroke="url(#bronzeMetal)" stroke-width="2.6"/>
+        <line x1="256" y1="116" x2="256" y2="190" stroke="#F0D29C" stroke-width="1.8" stroke-opacity="0.7"/>
+      </g>
+      <g transform="rotate(180 256 256)">
+        <path d="M 256 102 C 284 144 288 180 256 208 C 224 180 228 144 256 102 Z" fill="url(#cinnabarPrimary)" stroke="url(#bronzeMetal)" stroke-width="2.6"/>
+        <line x1="256" y1="116" x2="256" y2="190" stroke="#F0D29C" stroke-width="1.8" stroke-opacity="0.7"/>
+      </g>
+      <g transform="rotate(270 256 256)">
+        <path d="M 256 102 C 284 144 288 180 256 208 C 224 180 228 144 256 102 Z" fill="url(#cinnabarPrimary)" stroke="url(#bronzeMetal)" stroke-width="2.6"/>
+        <line x1="256" y1="116" x2="256" y2="190" stroke="#F0D29C" stroke-width="1.8" stroke-opacity="0.7"/>
+      </g>
+    </g>
+
+    <!-- Octagonal vault core -->
+    <polygon points="282,193 319,230 319,282 282,319 230,319 193,282 193,230 230,193"
+             fill="url(#vaultCore)" stroke="url(#bronzeMetal)" stroke-width="4.8" stroke-linejoin="round"/>
+    <polygon points="278,202 310,234 310,278 278,310 234,310 202,278 202,234 234,202"
+             fill="none" stroke="#C8232C" stroke-width="2" stroke-opacity="0.82" stroke-linejoin="round"/>
+
+    <!-- Keyhole + Spirit Pearl -->
+    <path d="M 247 257.6 A 18 18 0 1 1 265 257.6 L 270 291 Q 270 294 267 294 L 245 294 Q 242 294 242 291 Z"
+          fill="url(#goldBright)"/>
+    <circle cx="256" cy="242" r="10.5" fill="#09080A" stroke="#5EA7BE" stroke-width="2" stroke-opacity="0.82"/>
+    <circle cx="256" cy="242" r="5.8" fill="#F2ECE1"/>
+  </g>
+
+  <!-- Editorial Wordmark Column -->
+  <g transform="translate(268, 0)">
+    <!-- Eyebrow with bronze rule -->
+    <line x1="0" y1="54" x2="34" y2="54" stroke="#D4A359" stroke-width="1.2" stroke-opacity="0.7"/>
+    <text x="46" y="58" class="eyebrow">PRODUCTION SECRET CORE</text>
+
+    <!-- Display Chinese Title -->
+    <text x="0" y="122" class="title-zh">哪吒密库</text>
+
+    <!-- Traditional Cinnabar Seal Stamp ("密") -->
+    <g transform="translate(242, 83)">
+      <rect x="0" y="0" width="38" height="38" rx="4" fill="#C8232C" fill-opacity="0.08" stroke="#C8232C" stroke-width="1.8"/>
+      <rect x="3.5" y="3.5" width="31" height="31" rx="2" fill="none" stroke="#C8232C" stroke-width="0.9" stroke-opacity="0.58"/>
+      <text x="19" y="26.5" text-anchor="middle" class="seal-char">密</text>
+    </g>
+
+    <!-- Wide-tracked English Wordmark -->
+    <text x="2" y="156" class="wordmark-en">NEZHAVAULT</text>
+
+    <!-- Gradient Ink Rule Divider -->
+    <rect x="0" y="176" width="540" height="1.2" fill="url(#inkRule)"/>
+
+    <!-- Monospace Telemetry Strip -->
+    <text x="0" y="206" class="telemetry">AArch64 Assembly  ·  SM3  ·  AES-256-GCM  ·  NZS2  ·  Zero SDK</text>
+  </g>
+
+  <!-- Right-edge Vertical Editorial Marginalia -->
+  <g transform="translate(914, 0)">
+    <line x1="0" y1="22" x2="0" y2="48" stroke="#D4A359" stroke-width="1" stroke-opacity="0.45"/>
+    <text x="0" y="69" text-anchor="middle" class="marginalia">玄</text>
+    <text x="0" y="86" text-anchor="middle" class="marginalia">墨</text>
+    <text x="0" y="103" text-anchor="middle" class="marginalia">锁</text>
+    <text x="0" y="120" text-anchor="middle" class="marginalia">钥</text>
+    <circle cx="0" cy="133" r="1.6" fill="#C8232C" fill-opacity="0.8"/>
+    <text x="0" y="151" text-anchor="middle" class="marginalia">莲</text>
+    <text x="0" y="168" text-anchor="middle" class="marginalia">火</text>
+    <text x="0" y="185" text-anchor="middle" class="marginalia">护</text>
+    <text x="0" y="202" text-anchor="middle" class="marginalia">密</text>
+    <line x1="0" y1="214" x2="0" y2="238" stroke="#D4A359" stroke-width="1" stroke-opacity="0.45"/>
+  </g>
+</svg>
